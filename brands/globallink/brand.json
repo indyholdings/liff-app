@@ -9,5 +9,20 @@
   "logo_mark_on_dark": "assets/logo-mark-white.png",
   "logo_landscape": "assets/logo-landscape-colored.png",
   "logo_landscape_on_dark": "assets/logo-landscape-white.png",
-  "icons": { "16": "assets/icon16.png", "48": "assets/icon48.png", "128": "assets/icon128.png" }
+  "icons": {
+    "16": "assets/icon16.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "web_app": {
+    "short_name": "GL Connect",
+    "api_url": "https://chhjzarnfmripqvhoclm.supabase.co/functions/v1/sidecar",
+    "theme_color": "#193e24",
+    "background_color": "#f5f2e9",
+    "icons": {
+      "192": "assets/app192.png",
+      "512": "assets/app512.png",
+      "apple": "assets/apple-touch-icon.png"
+    }
+  }
 }

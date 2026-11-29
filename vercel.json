@@ -1,0 +1,16 @@
+{
+  "buildCommand": "node scripts/build-brand.mjs globallink",
+  "outputDirectory": "dist/globallink",
+  "installCommand": "",
+  "framework": null,
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+      { "key": "Referrer-Policy", "value": "no-referrer" },
+      { "key": "X-Content-Type-Options", "value": "nosniff" }
+    ] },
+    { "source": "/(staff.html|index.html|manifest.webmanifest)", "headers": [
+      { "key": "Cache-Control", "value": "no-cache" }
+    ] }
+  ]
+}

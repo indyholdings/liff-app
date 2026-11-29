@@ -40,6 +40,17 @@ Supabase project `gbl-connect` (ref `chhjzarnfmripqvhoclm`) แยกจาก J
 - [ ] ตั้ง secret ตาม [sidecar-setup.md](sidecar-setup.md) และเพิ่ม `SIDECAR_PROFILE=real_estate`
 - [ ] ตั้ง Webhook ของ OA `@fuk5121a` เป็น `<API>/webhook`, ออก token พนักงาน, ใช้ UI จาก `dist/globallink/`
 
+## ใช้บนมือถือ (เว็บแอป)
+
+`dist/globallink/` เป็นเว็บแอปที่ติดตั้งลงหน้าจอโฮมได้ (manifest, ไอคอน Forest, ใส่ API URL ไว้แล้ว พนักงานใส่แค่ token)
+`vercel.json` ที่ root build และ host โฟลเดอร์นี้ (`noindex`, ไม่ cache หน้าเว็บ) ไม่มี secret อยู่ในหน้าเว็บ
+
+- iPhone: เปิดลิงก์ใน Safari → แชร์ → เพิ่มไปยังหน้าจอโฮม
+- Android: เปิดใน Chrome → เมนู ⋮ → ติดตั้งแอป / เพิ่มลงในหน้าจอหลัก
+- ตอบลูกค้ายังตอบในแอป LINE Official Account เหมือนเดิม เว็บแอปใช้ดูการ์ด แก้ข้อมูล จดโน้ต ดูอัลบั้ม ทำข้อเสนอ แล้วกดคัดลอกข้อความไปวางในแชท
+- เข้าผ่าน LINE ได้โดยไม่ต้องใส่ token (ไม่บังคับ): สร้าง LIFF app ใน LINE Login channel ชี้มาที่ URL ของหน้า
+  ใส่ LIFF ID ที่ `web_app.liff_id` ใน `brands/globallink/brand.json` และ secret `SIDECAR_LIFF_CHANNEL_ID` แล้วกดผูกบัญชีครั้งแรก
+
 ## ใช้ร่วมกับบอทหลังการขายและ GBL Connect
 
 LINE channel หนึ่งมี Webhook URL เดียว และ OA `@496zbssb` มีบอทหลังการขาย (Apps Script) ใช้อยู่ มีสองทางให้อยู่ร่วมกัน

@@ -74,7 +74,7 @@ const settle = (scope) => scope.locator('.sc-root').evaluate(() => Promise.all(d
 const stageMenuClosed = async (scope) => (await scope.locator('.sc-stage-menu').count()) === 0 && (await scope.locator('[data-stage]').count()) === 0;
 
 // ------------------------------------------------------------------ build + serve
-const built = spawnSync(process.execPath, ['scripts/build-brand.mjs', 'globallink'], { cwd: ROOT, encoding: 'utf8' });
+const built = spawnSync(process.execPath, ['scripts/build-brand.mjs', 'globallink'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BRAND_API_URL: '' } });
 if (built.status !== 0) { console.error(built.stdout + built.stderr); process.exit(1); }
 console.log(built.stdout.trim().split('\n')[0]);
 

@@ -60,7 +60,7 @@ const openTab = async (scope, tab) => {
   assert((await shownPanels(scope)).join() === tab, 'tab "' + tab + '" shows its panel and hides the others');
 };
 
-const built = spawnSync(process.execPath, ['scripts/build-brand.mjs', 'globallink'], { cwd: ROOT, encoding: 'utf8' });
+const built = spawnSync(process.execPath, ['scripts/build-brand.mjs', 'globallink'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BRAND_API_URL: '' } });
 if (built.status !== 0) {
   console.error('brand build failed:\n' + built.stdout + built.stderr);
   process.exit(1);

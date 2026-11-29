@@ -117,8 +117,51 @@ for (const entry of manifest.web_accessible_resources || []) {
 }
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 
-// 6. the mobile staff page, next to the extension folder it loads its UI from
-fs.copyFileSync(path.join(ROOT, 'staff.html'), path.join(out, 'staff.html'));
+// 6. the mobile staff page, next to the extension folder it loads its UI from.
+// With "web_app" in brand.json it becomes an installable web app: a manifest,
+// home-screen icons, the brand's title and colours, and the API URL filled in
+// so staff only enter their token. index.html sends the bare domain to it.
+let staffHtml = fs.readFileSync(path.join(ROOT, 'staff.html'), 'utf8');
+const web = brand.web_app;
+if (web) {
+  const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const theme = String(web.theme_color || '#ffffff');
+  const icons = [];
+  for (const size of ['192', '512']) {
+    if (!web.icons?.[size]) continue;
+    fs.copyFileSync(brandFile(web.icons[size], 'web_app.icons.' + size), path.join(out, `app${size}.png`));
+    icons.push({ src: `app${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' });
+  }
+  if (web.icons?.apple) fs.copyFileSync(brandFile(web.icons.apple, 'web_app.icons.apple'), path.join(out, 'apple-touch-icon.png'));
+  const shortName = String(web.short_name || brand.name).slice(0, 12);
+  fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify({
+    name: brand.name, short_name: shortName, lang: 'th', start_url: 'staff.html', scope: './',
+    display: 'standalone', orientation: 'portrait', theme_color: theme,
+    background_color: String(web.background_color || '#ffffff'), icons,
+  }, null, 2) + '\n');
+  const head = [
+    `<link rel="manifest" href="manifest.webmanifest">`,
+    web.icons?.apple ? `<link rel="apple-touch-icon" href="apple-touch-icon.png">` : '',
+    `<meta name="apple-mobile-web-app-capable" content="yes">`,
+    `<meta name="mobile-web-app-capable" content="yes">`,
+    `<meta name="apple-mobile-web-app-title" content="${attr(shortName)}">`,
+    `<meta name="apple-mobile-web-app-status-bar-style" content="default">`,
+  ].filter(Boolean).join('\n');
+  staffHtml = staffHtml
+    .replace(/<meta name="theme-color" content="[^"]*">/, `<meta name="theme-color" content="${attr(theme)}">`)
+    .replace('<link rel="icon" href="data:,">', icons.length ? `<link rel="icon" href="app192.png">\n${head}` : head);
+  // BRAND_API_URL overrides it; tests set it to '' so the page asks for the local dev API.
+  const apiUrl = process.env.BRAND_API_URL ?? web.api_url;
+  if (apiUrl) {
+    if (!/^https:\/\//.test(apiUrl)) throw new Error('brand.json: web_app.api_url must be https');
+    staffHtml = staffHtml.replace("SIDECAR_API_URL: '',", `SIDECAR_API_URL: '${String(apiUrl).replace(/['\\]/g, '')}',`);
+  }
+  if (web.liff_id) staffHtml = staffHtml.replace("STAFF_LIFF_ID: '',", `STAFF_LIFF_ID: '${String(web.liff_id).replace(/['\\]/g, '')}',`);
+  fs.writeFileSync(path.join(out, 'index.html'),
+    `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>${attr(brand.name)}</title>` +
+    `<meta http-equiv="refresh" content="0;url=staff.html"><a href="staff.html">${attr(brand.name)}</a>\n`);
+}
+fs.writeFileSync(path.join(out, 'staff.html'), staffHtml);
 
 // 7. zip of the extension folder
 const zipPath = path.join(out, `${brandId}-extension.zip`);
