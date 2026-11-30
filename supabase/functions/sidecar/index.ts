@@ -31,6 +31,7 @@ import { BrainError, createBrain } from "./src/brain.ts";
 import { defaultModel } from "./src/profiles.ts";
 import type { Brain, Deps } from "./src/types.ts";
 import { sha256Hex } from "./src/util.ts";
+import { recordUsage } from "./src/repo.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
@@ -143,7 +144,13 @@ function makeBrain(apiKey: string): Brain {
     // The card is filled in the background, so a slow call only delays it; cap it
     // well inside the edge function's background-task window.
     new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 }),
-    { model: env("SIDECAR_MODEL") || defaultModel(env("SIDECAR_PROFILE")) },
+    {
+      model: env("SIDECAR_MODEL") || defaultModel(env("SIDECAR_PROFILE")),
+      // Token counts per day, for the cost report in Settings and the bot's /usage.
+      onUsage: (usage) => {
+        recordUsage(db, new Date(), usage).catch((err) => console.error("[sidecar] recording AI usage failed", err));
+      },
+    },
   );
 }
 
@@ -273,6 +280,7 @@ async function connectTelegram(token: string): Promise<void> {
       { command: "login", description: "รับลิงก์เข้าแอปใหม่" },
       { command: "invite", description: "เชิญพนักงาน (แอดมิน): /invite ชื่อ" },
       { command: "team", description: "ดูทีม (แอดมิน)" },
+      { command: "usage", description: "ค่าใช้จ่าย AI รายวัน (แอดมิน)" },
       { command: "remove", description: "ปิดบัญชีพนักงาน (แอดมิน): /remove ชื่อ" },
     ],
   }).catch(() => {});

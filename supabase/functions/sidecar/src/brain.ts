@@ -334,10 +334,34 @@ function toImageAnalysis(raw: unknown): ImageAnalysis {
   };
 }
 
-export function createBrain(client: AnthropicLike, opts: { model?: string } = {}): Brain {
+// Token counts of one model call, reported for cost tracking.
+export interface Usage {
+  model: string; kind: "conversation" | "image";
+  input: number; output: number; cacheWrite: number; cacheRead: number;
+}
+
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+
+// Adds up every attempt of a call. With server-side fallbacks, usage.iterations
+// lists each model that ran; the top-level usage covers only the last one.
+function usageOf(response: any, requested: string, kind: Usage["kind"]): Usage[] {
+  const iterations: any[] = Array.isArray(response?.usage?.iterations) ? response.usage.iterations : [];
+  const rows = iterations.length ? iterations : [response?.usage ?? {}];
+  return rows.map((u) => ({
+    model: typeof u?.model === "string" ? u.model : typeof response?.model === "string" ? response.model : requested,
+    kind,
+    input: count(u?.input_tokens), output: count(u?.output_tokens),
+    cacheWrite: count(u?.cache_creation_input_tokens), cacheRead: count(u?.cache_read_input_tokens),
+  })).filter((u) => u.input || u.output || u.cacheWrite || u.cacheRead);
+}
+
+export function createBrain(
+  client: AnthropicLike,
+  opts: { model?: string; onUsage?: (usage: Usage) => void } = {},
+): Brain {
   const model = opts.model || DEFAULT_MODEL;
 
-  async function call(system: string, content: unknown, schema: unknown): Promise<unknown> {
+  async function call(system: string, content: unknown, schema: unknown, kind: Usage["kind"] = "conversation"): Promise<unknown> {
     const params: Record<string, unknown> = {
       model,
       max_tokens: 4000,
@@ -351,7 +375,14 @@ export function createBrain(client: AnthropicLike, opts: { model?: string } = {}
       params.betas = ["server-side-fallback-2026-07-01"];
       params.fallbacks = "default";
     }
-    return readJson(await client.beta.messages.create(params));
+    const response = await client.beta.messages.create(params);
+    // Counted before the output is checked: a refusal or a cut-off answer is billed too.
+    if (opts.onUsage) {
+      for (const u of usageOf(response, model, kind)) {
+        try { opts.onUsage(u); } catch { /* cost tracking never breaks a call */ }
+      }
+    }
+    return readJson(response);
   }
 
   return {
@@ -368,7 +399,7 @@ export function createBrain(client: AnthropicLike, opts: { model?: string } = {}
         { type: "text", text: "Sort this image a customer sent in chat." },
       ];
       const system = input.profile === "real_estate" ? PROPERTY_IMAGE_SYSTEM : IMAGE_SYSTEM;
-      return toImageAnalysis(await call(system, content, IMAGE_SCHEMA));
+      return toImageAnalysis(await call(system, content, IMAGE_SCHEMA, "image"));
     },
   };
 }

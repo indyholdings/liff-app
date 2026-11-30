@@ -694,3 +694,51 @@ export function claimDueFollowUps(db: Db, now: Date, limit = 50) {
     [now.toISOString(), limit],
   );
 }
+
+// ---- AI cost ----
+
+// Adds one call's tokens to its Bangkok day.
+export async function recordUsage(
+  db: Db, at: Date,
+  u: { model: string; kind: string; input: number; output: number; cacheWrite: number; cacheRead: number },
+): Promise<void> {
+  await db.query(
+    `insert into sidecar.ai_usage (day, model, kind, calls, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens)
+     values (($1::timestamptz at time zone 'Asia/Bangkok')::date, $2, $3, 1, $4, $5, $6, $7)
+     on conflict (day, model, kind) do update set
+       calls = sidecar.ai_usage.calls + 1,
+       input_tokens = sidecar.ai_usage.input_tokens + excluded.input_tokens,
+       output_tokens = sidecar.ai_usage.output_tokens + excluded.output_tokens,
+       cache_write_tokens = sidecar.ai_usage.cache_write_tokens + excluded.cache_write_tokens,
+       cache_read_tokens = sidecar.ai_usage.cache_read_tokens + excluded.cache_read_tokens`,
+    [at.toISOString(), u.model, u.kind, u.input, u.output, u.cacheWrite, u.cacheRead],
+  );
+}
+
+export interface UsageRow {
+  day: string; model: string; kind: string; calls: number;
+  input_tokens: number; output_tokens: number; cache_write_tokens: number; cache_read_tokens: number;
+}
+
+// The last `days` Bangkok days, today included, newest first.
+export function usageSince(db: Db, now: Date, days: number) {
+  return many<UsageRow>(
+    db,
+    `select to_char(day, 'YYYY-MM-DD') as day, model, kind, calls,
+            input_tokens::float8 as input_tokens, output_tokens::float8 as output_tokens,
+            cache_write_tokens::float8 as cache_write_tokens, cache_read_tokens::float8 as cache_read_tokens
+       from sidecar.ai_usage
+      where day > ($1::timestamptz at time zone 'Asia/Bangkok')::date - $2::int
+      order by day desc, model, kind`,
+    [now.toISOString(), days],
+  );
+}
+
+export function bangkokToday(db: Db, now: Date) {
+  return one<{ day: string; month: string }>(
+    db,
+    `select to_char(($1::timestamptz at time zone 'Asia/Bangkok')::date, 'YYYY-MM-DD') as day,
+            to_char(($1::timestamptz at time zone 'Asia/Bangkok')::date, 'YYYY-MM') as month`,
+    [now.toISOString()],
+  ) as Promise<{ day: string; month: string }>;
+}

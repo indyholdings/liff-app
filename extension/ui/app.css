@@ -754,3 +754,12 @@ a.sc-btn { text-decoration: none; }
 .sc-alert-code { display: grid; gap: 8px; }
 .sc-alert-msg { font: 700 26px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .04em; padding: 10px 12px; border-radius: 10px; border: 1.5px dashed currentColor; text-align: center; user-select: all; }
 .sc-stack { display: grid; gap: 12px; }
+
+/* ------------------------------------------------------------------ AI cost (settings) */
+.sc-usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); gap: 8px; }
+.sc-usage-tile { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, currentColor 5%, transparent); min-width: 0; }
+.sc-usage-num { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sc-scroll { overflow-x: auto; }
+.sc-usage-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sc-usage-table th, .sc-usage-table td { padding: 6px 6px; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); text-align: left; white-space: nowrap; }
+.sc-usage-table .sc-num, .sc-usage-table th:not(:first-child) { text-align: right; }

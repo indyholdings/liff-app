@@ -2162,7 +2162,50 @@
           newName, newPrice, h('button', { type: 'submit', class: 'sc-btn sc-small', 'data-sc': 'prod-add' }, icon('plus'), 'เพิ่ม')),
         list);
 
-      fill(this.body, isAdmin ? this.connectSection() : null, account, this.alertsSection(), shop, catalog);
+      fill(this.body, isAdmin ? this.connectSection() : null, account, this.alertsSection(), isAdmin ? this.usageSection() : null, shop, catalog);
+    }
+
+    /** Admin: Claude tokens per day and what they cost, in baht. */
+    usageSection() {
+      const app = this.app;
+      const box = h('div', { 'data-sc': 'usage' }, h('div', { class: 'sc-skel sc-skel-block' }));
+      const n0 = (n) => Math.round(n || 0).toLocaleString('en-US');
+      const baht = (n) => '฿' + (n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const tile = (label, value, sub) => h('div', { class: 'sc-usage-tile' },
+        h('div', { class: 'sc-muted sc-small' }, label), h('div', { class: 'sc-usage-num' }, value), sub ? h('div', { class: 'sc-muted sc-small' }, sub) : null);
+      const draw = (u) => {
+        const rate = h('input', { class: 'sc-input sc-num', type: 'number', min: '1', step: '0.01', value: u.usd_thb, 'aria-label': 'อัตราแลกเปลี่ยน บาทต่อดอลลาร์', 'data-sc': 'usage-rate' });
+        const rows = u.days.map((d) => h('tr', null,
+          h('td', null, d.day), h('td', { class: 'sc-num' }, n0(d.calls)), h('td', { class: 'sc-num' }, n0(d.total_tokens)),
+          h('td', { class: 'sc-num' }, n0(d.input_tokens + d.cache_read_tokens + d.cache_write_tokens)), h('td', { class: 'sc-num' }, n0(d.output_tokens)),
+          h('td', { class: 'sc-num' }, baht(d.cost_thb))));
+        fill(box,
+          h('div', { class: 'sc-usage-tiles' },
+            tile('วันนี้', baht(u.today.cost_thb), n0(u.today.tokens) + ' tokens · ' + n0(u.today.calls) + ' ครั้ง'),
+            tile('เดือนนี้', baht(u.month.cost_thb), n0(u.month.tokens) + ' tokens'),
+            tile('คาดการณ์ 30 วัน', baht(u.forecast_30d.cost_thb), u.forecast_30d.based_on_days ? 'เฉลี่ยจาก ' + u.forecast_30d.based_on_days + ' วันที่มีการใช้' : 'ยังไม่มีข้อมูล')),
+          u.days.length
+            ? h('div', { class: 'sc-scroll' }, h('table', { class: 'sc-usage-table', 'data-sc': 'usage-days' },
+              h('thead', null, h('tr', null, h('th', null, 'วันที่'), h('th', null, 'ครั้ง'), h('th', null, 'Tokens รวม'), h('th', null, 'อ่าน (in)'), h('th', null, 'เขียน (out)'), h('th', null, 'ค่าใช้จ่าย'))),
+              h('tbody', null, rows)))
+            : h('div', { class: 'sc-muted sc-small' }, 'ยังไม่มีการใช้ AI · ตัวเลขจะขึ้นเมื่อมีลูกค้าทักเข้ามา'),
+          h('form', { class: 'sc-row-gap', onsubmit: async (e) => {
+            e.preventDefault();
+            try { const r = await app.api.put('/api/admin/usage-rate', { usd_thb: Number(rate.value) }); draw(r.usage); app.toast('อัปเดตอัตราแลกเปลี่ยนแล้ว', 'ok'); } catch (err) { app.toast(err.message, 'err'); }
+          } }, h('label', { class: 'sc-small' }, '1 USD = ฿ '), rate, h('button', { type: 'submit', class: 'sc-btn sc-small' }, 'คำนวณใหม่')),
+          h('details', { class: 'sc-small sc-muted' }, h('summary', null, 'ราคาที่ใช้คำนวณ และค่าใช้จ่ายอื่น'),
+            h('ul', null,
+              u.prices.map((p) => h('li', null, p.label + ': อ่าน $' + p.input + ' · เขียน $' + p.output + ' · cache อ่าน $' + p.cacheRead + ' ต่อ 1 ล้าน tokens')),
+              h('li', null, 'ตัวเลขด้านบนเป็นค่า Claude อย่างเดียว คำนวณจาก tokens จริงของแต่ละครั้ง ใบแจ้งหนี้จริงดูที่ console.anthropic.com'),
+              h('li', null, 'ค่าคงที่ที่ไม่รวมด้านบน: Supabase Pro $25/เดือน ต่อ org + compute ราว $10/เดือน ต่อ project · Vercel (Hobby ฟรี; ใช้เชิงธุรกิจควรเป็น Pro $20/เดือน) · Telegram ฟรี · LINE OA ตามแพ็กเกจ'))));
+      };
+      app.api.get('/api/admin/usage?days=30', { silentAuth: true })
+        .then((r) => draw(r.usage))
+        .catch((err) => {
+          if (err.status === 404 || err.status === 403) box.closest('.sc-card')?.remove();
+          else fill(box, h('div', { class: 'sc-muted sc-small' }, err.message));
+        });
+      return section('ค่าใช้จ่าย AI', null, box);
     }
 
     /** Admin: paste the LINE and Claude keys here instead of the Supabase dashboard. */

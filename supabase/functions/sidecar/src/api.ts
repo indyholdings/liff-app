@@ -9,6 +9,7 @@ import * as repo from "./repo.ts";
 import { analyseLead, analyseLeadsWithoutCard } from "./agent.ts";
 import { buildOrderSummary } from "./summary.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
+import { usageReport } from "./usage.ts";
 import {
   badRequest, cleanText, HttpError, isoOrNull, normalizePhone, notFound, ok, randomToken,
   round2, sha256Hex, timingSafeEqual, uniqueStrings,
@@ -489,6 +490,25 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
   return ok({ saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot });
 };
 
+// ---- AI cost (admin) ----
+
+const usageGet: Handler = async ({ deps, staff, url }) => {
+  requireAdmin(staff);
+  const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 30, 1), 90);
+  return ok({ usage: await usageReport(deps, days) });
+};
+
+const usageRate: Handler = async ({ deps, staff, body }) => {
+  requireAdmin(staff);
+  const rate = Number(body.usd_thb);
+  if (!Number.isFinite(rate) || rate < 1 || rate > 1000) throw badRequest("อัตราแลกเปลี่ยนต้องเป็นตัวเลข เช่น 33");
+  await deps.db.query(
+    `insert into sidecar.settings (key, value) values ('usd_thb', $1) on conflict (key) do update set value = excluded.value`,
+    [String(round2(rate))],
+  );
+  return ok({ usage: await usageReport(deps, 30) });
+};
+
 async function adminCreateStaff(req: Request, deps: Deps): Promise<Response> {
   const key = req.headers.get("x-admin-key") ?? "";
   if (!deps.env.SIDECAR_ADMIN_KEY) throw new HttpError("not_configured", "SIDECAR_ADMIN_KEY is not set");
@@ -513,6 +533,8 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["DELETE", /^\/api\/staff\/notify$/, notifyOff],
   ["POST", /^\/api\/staff\/telegram-code$/, telegramCode],
   ["DELETE", /^\/api\/staff\/telegram$/, telegramOff],
+  ["GET", /^\/api\/admin\/usage$/, usageGet],
+  ["PUT", /^\/api\/admin\/usage-rate$/, usageRate],
   ["GET", /^\/api\/admin\/secrets$/, secretsGet],
   ["PUT", /^\/api\/admin\/secrets$/, secretsPut],
   ["GET", /^\/api\/leads$/, leadsList],

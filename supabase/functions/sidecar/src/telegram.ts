@@ -6,6 +6,7 @@
 //   /invite <name>      admin: makes a one-time invite link (48 hours)
 //   /login              a new app link for yourself (the old one stops working)
 //   /team               admin: who is on the team and who gets alerts
+//   /usage              admin: Claude tokens and cost per day, in baht
 //   /remove <name>      admin: turns a staff member off
 //
 // Telegram retries an update until it gets a 2xx, so every update is answered 200.
@@ -13,6 +14,7 @@
 import type { Deps, Staff } from "./types.ts";
 import * as repo from "./repo.ts";
 import { appUrl } from "./notify.ts";
+import { usageText } from "./usage.ts";
 import { fail, logError, ok, randomToken, sha256Hex, timingSafeEqual } from "./util.ts";
 
 const INVITE_HOURS = 48;
@@ -26,7 +28,7 @@ export function randomCode(): string {
 }
 
 const HELP_STAFF = "คำสั่ง\n/login รับลิงก์เข้าแอปใหม่ (ลิงก์เก่าจะใช้ไม่ได้)";
-const HELP_ADMIN = HELP_STAFF + "\n/invite ชื่อ เชิญพนักงานใหม่\n/team ดูทีม\n/remove ชื่อ ปิดบัญชีพนักงาน";
+const HELP_ADMIN = HELP_STAFF + "\n/invite ชื่อ เชิญพนักงานใหม่\n/team ดูทีม\n/usage ค่าใช้จ่าย AI รายวัน\n/remove ชื่อ ปิดบัญชีพนักงาน";
 
 // A fresh token for a staff member, delivered as a link that signs the app in.
 async function sendAppLink(deps: Deps, chatId: string, staff: Staff, intro: string): Promise<void> {
@@ -93,6 +95,7 @@ async function handle(deps: Deps, chatId: string, firstName: string, text: strin
     const lines = team.map((t) => `${t.telegram ? "🔔" : "🔕"} ${t.name}${t.role === "admin" ? " (แอดมิน)" : ""}`);
     return tg.send(chatId, `ทีม ${team.length} คน\n${lines.join("\n")}\n\n🔔 = รับแจ้งเตือนใน Telegram`);
   }
+  if (cmd === "/usage" && isAdmin) return tg.send(chatId, await usageText(deps));
   if (cmd === "/remove" && isAdmin) {
     if (!arg) return tg.send(chatId, "พิมพ์ชื่อด้วย เช่น /remove Tim");
     const gone = await repo.deactivateStaffByName(deps.db, arg, me.id);

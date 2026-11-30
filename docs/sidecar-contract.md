@@ -314,3 +314,17 @@ Telegram. The bot token is entered by an admin in Settings → เชื่อ�
 App links are `<app_url>#token=<staff token>`: the fragment never reaches a server, and staff.html stores the
 token and removes it from the address bar. `GET /api/me` adds `telegram_linked`; `DELETE /api/staff/telegram`
 unlinks; `POST /api/staff/notify-test` uses Telegram when linked.
+
+## AI cost (v0.5)
+
+Every Claude call reports its token counts (`usage`, or each entry of `usage.iterations` when a fallback model
+answered) and they are added to `sidecar.ai_usage`, one row per Bangkok day, model and kind. Prices per model
+live in `src/pricing.ts` (USD per million tokens; an unknown model is priced as Claude Opus 5.5).
+
+| Route | Who | Returns |
+|---|---|---|
+| `GET /api/admin/usage?days=30` | admin | `{ usage: { usd_thb, today, month, forecast_30d, days[], models[], prices[] } }`; baht at the `usd_thb` setting (default 33) |
+| `PUT /api/admin/usage-rate` | admin | `{ usd_thb }` sets the exchange rate, returns the report |
+
+The forecast is the average cost of the days that had any use, times 30. The bot answers `/usage` for admins
+with today, this month, the forecast and the last 7 days.

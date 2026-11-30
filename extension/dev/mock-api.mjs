@@ -674,6 +674,19 @@ export function createMockApp(opts = {}) {
       return { ok: true, secrets: { SIDECAR_LINE_CHANNEL_SECRET: true, SIDECAR_LINE_CHANNEL_ACCESS_TOKEN: true, ANTHROPIC_API_KEY: true, SIDECAR_TELEGRAM_BOT_TOKEN: true }, missing: [], oa_basic_id: '@demo', telegram_bot: 'demo_bot' };
     }
 
+    if (p === '/api/admin/usage' && method === 'GET') {
+      if (me.role !== 'admin') throw new HttpError(403, 'forbidden', 'admin only');
+      const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+      const d = (n, calls, tokens, thb) => ({ day: day(n), calls, input_tokens: tokens * 0.8, output_tokens: tokens * 0.2, cache_write_tokens: 0, cache_read_tokens: 0, total_tokens: tokens, cost_usd: thb / 33, cost_thb: thb });
+      return { ok: true, usage: {
+        usd_thb: 33, today: { day: day(0), calls: 42, tokens: 168000, cost_usd: 0.05, cost_thb: 1.65 },
+        month: { month: day(0).slice(0, 7), calls: 420, tokens: 1680000, cost_usd: 0.5, cost_thb: 16.5 },
+        forecast_30d: { cost_usd: 1.5, cost_thb: 49.5, based_on_days: 3 },
+        days: [d(0, 42, 168000, 1.65), d(1, 55, 220000, 2.16), d(2, 38, 150000, 1.47)], models: [],
+        prices: [{ model: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 }],
+      } };
+    }
+
     throw notFound('no such route: ' + method + ' ' + p);
   }
 
