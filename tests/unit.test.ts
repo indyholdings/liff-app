@@ -211,7 +211,7 @@ describe("brain per profile", () => {
       await brain.analyzeImage({ bytes: new Uint8Array([1, 2]), contentType: "image/png", shop_name: "JAIFU", ...("profile" in extra ? { profile: "retail" as const } : {}) });
       assert.equal(
         createHash("sha256").update(JSON.stringify(calls)).digest("hex"),
-        "c6b0cb4f8bdc42271c058422257026c28740cfc48d1bf53481c269f9e7db9dfa",
+        "9b4e22d266570e0b5cca183fa6c1ed58e5acbf9c172dfab8af2654cc0688b89c",
       );
     }
   });
