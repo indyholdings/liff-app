@@ -59,7 +59,8 @@ export async function createDb(): Promise<TestDb> {
 export async function resetDb(pg: TestDb): Promise<void> {
   await pg.exec(`
     truncate sidecar.order_items, sidecar.orders, sidecar.notes, sidecar.messages, sidecar.media,
-      sidecar.webhook_events, sidecar.leads, sidecar.products, sidecar.staff restart identity cascade;
+      sidecar.webhook_events, sidecar.leads, sidecar.products, sidecar.staff, sidecar.notifications restart identity cascade;
+    delete from sidecar.settings where key not in ('shop_name', 'payment_instructions');
     update sidecar.settings set value = 'ร้านทดสอบ' where key = 'shop_name';
     update sidecar.settings set value = 'โอนเข้าบัญชี 000-0-00000-0' where key = 'payment_instructions';
   `);
@@ -84,6 +85,9 @@ export interface Harness {
   content: { bytes: Uint8Array; contentType: string };
   profiles: Map<string, { displayName: string; pictureUrl?: string }>;
   idTokens: Map<string, { sub: string; name?: string }>;
+  // LINE messages sent to staff.
+  pushes: { to: string; text: string }[];
+  replies: { token: string; text: string }[];
   clock: Date;
   logs: string[];
   // Background work.
@@ -109,7 +113,7 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
     nextAnalysis: emptyAnalysis(),
     nextImage: { category: "other", caption: null, slip: null } as ImageAnalysis,
     content: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" },
-    profiles: new Map(), idTokens: new Map(),
+    profiles: new Map(), idTokens: new Map(), pushes: [], replies: [],
     clock: new Date("2026-11-23T10:00:00.000Z"),
     logs: [],
   } as unknown as Harness;
@@ -121,6 +125,9 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
       getProfile: async (userId) => h.profiles.get(userId) ?? null,
       getContent: async () => h.content,
       verifyIdToken: async (token) => h.idTokens.get(token) ?? null,
+      push: async (to, text) => { h.pushes.push({ to, text }); },
+      reply: async (token, text) => { h.replies.push({ token, text }); },
+      basicId: async () => "@shoptest",
     },
     storage: {
       upload: async (path, bytes, contentType) => { h.uploads.set(path, { bytes, contentType }); },
@@ -170,7 +177,7 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
   h.textEvent = (userId, text, id) => {
     seq++;
     return {
-      type: "message", webhookEventId: `evt-${id ?? seq}`, timestamp: h.clock.getTime() + seq,
+      type: "message", webhookEventId: `evt-${id ?? seq}`, replyToken: `rt-${id ?? seq}`, timestamp: h.clock.getTime() + seq,
       source: { type: "user", userId }, message: { id: `msg-${id ?? seq}`, type: "text", text },
     };
   };

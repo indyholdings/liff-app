@@ -9,6 +9,7 @@ import { fail, hmacSha256Base64, logError, ok, timingSafeEqual } from "./util.ts
 interface LineEvent {
   type: string;
   webhookEventId?: string;
+  replyToken?: string;
   timestamp?: number;
   source?: { type?: string; userId?: string };
   message?: { id?: string; type?: string; text?: string };
@@ -45,6 +46,7 @@ async function handleEvent(deps: Deps, event: LineEvent, destination: string | n
   if (event.source?.type !== "user" || !userId) return;
   if (event.type !== "message" && event.type !== "follow") return;
   if (event.webhookEventId && !(await repo.recordWebhookEvent(deps.db, event.webhookEventId))) return;
+  if (await linkStaffAlerts(deps, event, userId)) return;
   try {
     await storeEvent(deps, event, userId, destination);
   } catch (err) {
@@ -52,6 +54,28 @@ async function handleEvent(deps: Deps, event: LineEvent, destination: string | n
     if (event.webhookEventId) await repo.forgetWebhookEvent(deps.db, event.webhookEventId).catch(() => {});
     throw err;
   }
+}
+
+// "เชื่อม 123456" (or "link 123456") from a staff member's own LINE turns on
+// their alerts. A message that only looks like a code, or a code that is wrong or
+// expired, is handled as an ordinary customer message.
+const LINK_CODE = /^\s*(?:เชื่อม|link)\s*(\d{6})\s*$/i;
+
+async function linkStaffAlerts(deps: Deps, event: LineEvent, userId: string): Promise<boolean> {
+  if (event.type !== "message" || event.message?.type !== "text") return false;
+  const match = LINK_CODE.exec(event.message.text ?? "");
+  if (!match) return false;
+  const staff = await repo.consumeNotifyCode(deps.db, match[1], userId, deps.now());
+  if (!staff) return false;
+  const reply = deps.line.reply;
+  if (event.replyToken && reply) {
+    const token = event.replyToken;
+    deps.defer(
+      reply(token, `✅ เชื่อมการแจ้งเตือนกับบัญชี ${staff.name} แล้ว\nลูกค้าใหม่ สลิป และนัดติดตาม จะแจ้งเข้าแชทนี้`)
+        .catch((err) => logError(deps, "alert link reply failed", err)),
+    );
+  }
+  return true;
 }
 
 async function storeEvent(deps: Deps, event: LineEvent, userId: string, destination: string | null): Promise<void> {

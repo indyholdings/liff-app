@@ -5,6 +5,7 @@ import { VERSION } from "./types.ts";
 import { handleApi } from "./api.ts";
 import { handleWebhook } from "./webhook.ts";
 import { getProfile } from "./profiles.ts";
+import { notifyDueFollowUps } from "./notify.ts";
 import { fail, HttpError, logError, ok, preflight } from "./util.ts";
 
 // The same routes work behind https://<ref>.supabase.co/functions/v1/sidecar and at the server root.
@@ -25,6 +26,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       return ok({ version: VERSION, configured: missing.length === 0, missing, profile: getProfile(deps.env.PROFILE).profile });
     }
     if (path === "/webhook" && req.method === "POST") return await handleWebhook(req, deps);
+    // Called by a schedule (pg_cron). Needs no key: it only announces follow-ups
+    // that are due and not yet announced, so extra calls send nothing new.
+    if (path === "/cron/follow-ups" && req.method === "POST") return ok(await notifyDueFollowUps(deps));
     if (path === "/api" || path.startsWith("/api/")) return await handleApi(req, url, path, deps);
     return fail("not_found", "No such route");
   } catch (err) {

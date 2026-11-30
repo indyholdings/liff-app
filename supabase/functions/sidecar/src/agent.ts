@@ -7,6 +7,7 @@ import { AGENT_STAGES } from "./types.ts";
 import * as repo from "./repo.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
 import { cleanText, formatMoney, isoOrNull, logError, normalizePhone, uniqueStrings } from "./util.ts";
+import { leadLabel, newLeadText, notifyStaff, slipText } from "./notify.ts";
 
 const CLAIM_RETRY_MS = 3000;
 const CLAIM_ATTEMPTS = 20;
@@ -146,6 +147,15 @@ async function applyAnalysis(deps: Deps, lead: Lead, a: Analysis): Promise<void>
     await repo.addNote(deps.db, lead.id, summary, "ai", "Sidecar");
   }
 
+  // The first card for a customer is the moment staff want to hear about them.
+  if (summary && !lead.ai_summary && a.stage !== "spam") {
+    const name = cleanText(a.full_name, 200) || leadLabel(lead);
+    await notifyStaff(deps, {
+      key: `new:${lead.id}`, leadId: lead.id, assigneeId: lead.assignee_id,
+      text: newLeadText(name, summary, cleanText(a.next_action, 500)),
+    });
+  }
+
   await suggestOrder(deps, lead.id, a);
 }
 
@@ -231,6 +241,13 @@ export async function processImage(
         `ลูกค้าส่งสลิป ${amountText} — ${verdict} รอแอดมินตรวจยอดเข้าและกดยืนยัน`,
         "system", "Sidecar",
       );
+      const lead = await repo.leadById(deps.db, leadId);
+      if (lead) {
+        await notifyStaff(deps, {
+          key: `slip:${media.id}`, leadId, assigneeId: lead.assignee_id,
+          text: slipText(leadLabel(lead), amountText, verdict),
+        });
+      }
     }
     await repo.updateMedia(deps.db, media.id, {
       category: result.category, caption: cleanText(result.caption, 300), slip,

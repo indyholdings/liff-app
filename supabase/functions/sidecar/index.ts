@@ -12,6 +12,7 @@
 //   SIDECAR_DEBOUNCE_MS           defaults to 8000
 //   SIDECAR_FORWARD_WEBHOOK_URL   https URL that every verified webhook call is relayed to, unchanged,
 //                                 for a second system on the same LINE channel (one channel, one webhook URL)
+//   SIDECAR_APP_URL               the staff web app (https); LINE alerts to staff link to it
 //
 // Function secrets are shared by every function in the project, and this project's
 // `line-webhook` / `line-send` functions already use LINE_CHANNEL_SECRET and
@@ -100,7 +101,34 @@ const line: Deps["line"] = {
     const body = await res.json();
     return typeof body.sub === "string" ? { sub: body.sub, name: body.name } : null;
   },
+  // Staff alerts. A push counts toward the OA's monthly message quota; a reply does not.
+  async push(to, text) {
+    await lineSend("https://api.line.me/v2/bot/message/push", { to, messages: [{ type: "text", text }] });
+  },
+  async reply(replyToken, text) {
+    await lineSend("https://api.line.me/v2/bot/message/reply", { replyToken, messages: [{ type: "text", text }] });
+  },
+  async basicId() {
+    if (basicIdCache !== undefined) return basicIdCache;
+    const res = await fetch("https://api.line.me/v2/bot/info", { headers: lineHeaders() });
+    if (!res.ok) return null;
+    const body = await res.json();
+    basicIdCache = typeof body.basicId === "string" ? body.basicId : null;
+    return basicIdCache;
+  },
 };
+
+let basicIdCache: string | null | undefined;
+
+async function lineSend(url: string, body: unknown): Promise<void> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { ...lineHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`LINE ${new URL(url).pathname}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+}
 
 const notConfigured = async (): Promise<never> => {
   throw new BrainError("bad_output", "ANTHROPIC_API_KEY is not set");
@@ -152,6 +180,7 @@ const deps: Deps = {
     DEBOUNCE_MS: env("SIDECAR_DEBOUNCE_MS") || undefined,
     PROFILE: env("SIDECAR_PROFILE") || undefined,
     FORWARD_WEBHOOK_URL: relayTo ?? undefined,
+    APP_URL: env("SIDECAR_APP_URL") || undefined,
   },
   forward,
   line,

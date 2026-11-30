@@ -2162,7 +2162,67 @@
           newName, newPrice, h('button', { type: 'submit', class: 'sc-btn sc-small', 'data-sc': 'prod-add' }, icon('plus'), 'เพิ่ม')),
         list);
 
-      fill(this.body, account, shop, catalog);
+      fill(this.body, account, this.alertsSection(), shop, catalog);
+    }
+
+    /** Alerts in the staff member's own LINE: link with a one-time code sent to the OA. */
+    alertsSection() {
+      const app = this.app;
+      const box = h('div', { 'data-sc': 'alerts' });
+      const stopPoll = () => { clearInterval(this.alertPoll); this.alertPoll = null; };
+      const draw = () => {
+        const linked = !!(app.me && app.me.notify_linked);
+        if (linked) stopPoll();
+        fill(box, linked
+          ? [
+            h('div', { class: 'sc-alert-on', 'data-sc': 'alerts-on' }, icon('check'), h('span', null, 'เปิดอยู่: ลูกค้าใหม่ สลิป และนัดติดตาม จะแจ้งเข้า LINE ของคุณ')),
+            h('div', { class: 'sc-row-gap' },
+              h('button', { type: 'button', class: 'sc-btn sc-small', 'data-sc': 'alerts-test', onclick: (e) => run(e.currentTarget, async () => {
+                await app.api.post('/api/staff/notify-test', {});
+                app.toast('ส่งข้อความทดสอบแล้ว ดูใน LINE ได้เลย', 'ok');
+              }) }, 'ส่งทดสอบ'),
+              h('button', { type: 'button', class: 'sc-btn sc-small sc-ghost', 'data-sc': 'alerts-off', onclick: (e) => run(e.currentTarget, async () => {
+                await app.api.del('/api/staff/notify');
+                app.me.notify_linked = false;
+                draw();
+              }) }, 'ปิดการแจ้งเตือน')),
+          ]
+          : [
+            h('div', { class: 'sc-muted sc-small' }, 'รับแจ้งเตือนเข้า LINE ส่วนตัวเมื่อมีลูกค้าใหม่ ลูกค้าส่งสลิป หรือถึงเวลาติดตาม'),
+            h('div', null, h('button', { type: 'button', class: 'sc-btn sc-primary', 'data-sc': 'alerts-start', onclick: (e) => run(e.currentTarget, start) }, 'เปิดการแจ้งเตือนเข้า LINE')),
+          ]);
+      };
+      const run = async (btn, fn) => {
+        btn.disabled = true;
+        try { await fn(); } catch (err) { app.toast(err.message, 'err'); }
+        btn.disabled = false;
+      };
+      const start = async () => {
+        const r = await app.api.post('/api/staff/notify-code', {});
+        const until = new Date(r.expires_at);
+        fill(box,
+          h('div', { class: 'sc-alert-code', 'data-sc': 'alerts-code' },
+            h('div', { class: 'sc-muted sc-small' }, 'ส่งข้อความนี้จาก LINE ของคุณไปที่ ' + (r.oa_basic_id || 'LINE OA ของร้าน')),
+            h('div', { class: 'sc-alert-msg' }, r.message),
+            h('div', { class: 'sc-row-gap' },
+              r.oa_link ? h('a', { class: 'sc-btn sc-primary', href: r.oa_link, target: '_blank', rel: 'noopener', 'data-sc': 'alerts-open' }, 'เปิด LINE แล้วกดส่ง') : null,
+              h('button', { type: 'button', class: 'sc-btn sc-small', onclick: () => (app.host.copy || copyText)(r.message).then(() => app.toast('คัดลอกแล้ว', 'ok'), () => {}) }, 'คัดลอก')),
+            h('div', { class: 'sc-muted sc-small' }, 'รหัสใช้ได้ครั้งเดียว ถึง ' + until.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. · หน้านี้จะเปลี่ยนเองเมื่อเชื่อมสำเร็จ')));
+        stopPoll();
+        this.alertPoll = setInterval(async () => {
+          if (!box.isConnected || Date.now() > until.getTime()) { stopPoll(); if (box.isConnected) draw(); return; }
+          try {
+            const me = await app.api.get('/api/me');
+            if (me.staff && me.staff.notify_linked) {
+              app.me = me.staff;
+              draw();
+              app.toast('เชื่อมการแจ้งเตือนเข้า LINE แล้ว', 'ok');
+            }
+          } catch (_) { /* try again on the next tick */ }
+        }, 3000);
+      };
+      draw();
+      return section('แจ้งเตือนเข้า LINE', null, box);
     }
     async linkLine(btn) {
       btn.disabled = true;
@@ -2258,6 +2318,12 @@
       }
       this.stack = [this.home];
       this.renderTopbar();
+      // A link from a LINE alert opens that lead straight away (staff.html?lead=<id>).
+      const startLead = Number(this.host.startLeadId);
+      if (this.mode === 'inbox' && Number.isInteger(startLead) && startLead > 0) {
+        this.host.startLeadId = null;
+        this.openLead(startLead);
+      }
       this.renderTop();
     }
 

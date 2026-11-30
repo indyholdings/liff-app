@@ -39,12 +39,14 @@ async function many<T>(db: Db, sql: string, params: unknown[] = []): Promise<T[]
 
 // ---- staff ----
 
+const ME_COLS = `id, name, role, notify_user_id is not null as notify_linked`;
+
 export function staffByTokenHash(db: Db, hash: string) {
-  return one<Staff>(db, `select id, name, role from sidecar.staff where token_hash = $1 and active`, [hash]);
+  return one<Staff>(db, `select ${ME_COLS} from sidecar.staff where token_hash = $1 and active`, [hash]);
 }
 
 export function staffByLineUser(db: Db, lineUserId: string) {
-  return one<Staff>(db, `select id, name, role from sidecar.staff where line_user_id = $1 and active`, [lineUserId]);
+  return one<Staff>(db, `select ${ME_COLS} from sidecar.staff where line_user_id = $1 and active`, [lineUserId]);
 }
 
 export function staffById(db: Db, id: number) {
@@ -383,6 +385,11 @@ export async function getSettings(db: Db): Promise<Settings> {
   return { shop_name: map.shop_name ?? "", payment_instructions: map.payment_instructions ?? "" };
 }
 
+export async function getSettingValue(db: Db, key: string): Promise<string | null> {
+  const row = await one<{ value: string }>(db, `select value from sidecar.settings where key = $1`, [key]);
+  return row?.value?.trim() || null;
+}
+
 export async function putSettings(db: Db, patch: Partial<Settings>): Promise<Settings> {
   for (const key of ["shop_name", "payment_instructions"] as const) {
     if (typeof patch[key] !== "string") continue;
@@ -492,4 +499,88 @@ export async function setOrderStatus(db: Db, orderId: number, status: OrderStatu
     [orderId, status, now.toISOString()],
   );
   return orderById(db, orderId);
+}
+
+// ---- staff alerts ----
+
+export async function setNotifyCode(db: Db, staffId: number, code: string, expiresAt: Date): Promise<void> {
+  await db.query(
+    `update sidecar.staff set notify_code = $2, notify_code_expires_at = $3::timestamptz where id = $1`,
+    [staffId, code, expiresAt.toISOString()],
+  );
+}
+
+// Links the LINE user who sent a valid, unexpired code to the staff member who
+// asked for it. The code works once. A LINE account alerts one staff member only.
+export async function consumeNotifyCode(db: Db, code: string, lineUserId: string, now: Date): Promise<Staff | null> {
+  const staff = await one<Staff>(
+    db,
+    `select id, name, role from sidecar.staff
+      where notify_code = $1 and notify_code_expires_at > $2::timestamptz and active`,
+    [code, now.toISOString()],
+  );
+  if (!staff) return null;
+  await db.query(`update sidecar.staff set notify_user_id = null where notify_user_id = $1 and id <> $2`, [lineUserId, staff.id]);
+  await db.query(
+    `update sidecar.staff set notify_user_id = $2, notify_code = null, notify_code_expires_at = null where id = $1`,
+    [staff.id, lineUserId],
+  );
+  return staff;
+}
+
+export async function clearNotify(db: Db, staffId: number): Promise<void> {
+  await db.query(
+    `update sidecar.staff set notify_user_id = null, notify_code = null, notify_code_expires_at = null where id = $1`,
+    [staffId],
+  );
+}
+
+export async function staffNotifyId(db: Db, staffId: number): Promise<string | null> {
+  const row = await one<{ notify_user_id: string | null }>(
+    db, `select notify_user_id from sidecar.staff where id = $1 and active`, [staffId],
+  );
+  return row?.notify_user_id ?? null;
+}
+
+// Who hears about a lead: its assignee when they have alerts on, otherwise
+// everyone who does.
+export async function notifyRecipients(db: Db, assigneeId: number | null): Promise<string[]> {
+  if (assigneeId) {
+    const own = await staffNotifyId(db, assigneeId);
+    if (own) return [own];
+  }
+  const rows = await many<{ notify_user_id: string }>(
+    db, `select notify_user_id from sidecar.staff where active and notify_user_id is not null order by id`,
+  );
+  return rows.map((r) => r.notify_user_id);
+}
+
+// True the first time a key is seen.
+export async function claimNotification(db: Db, key: string): Promise<boolean> {
+  const row = await one(
+    db, `insert into sidecar.notifications (key) values ($1) on conflict (key) do nothing returning key`, [key],
+  );
+  return row !== null;
+}
+
+export interface DueLead {
+  id: number; display_name: string | null; full_name: string | null; assignee_id: number | null;
+  next_action: string | null; follow_up_at: string | Date;
+}
+
+// Claims the follow-ups that are due and not yet announced, so two runs never
+// announce the same one. Closed leads are skipped.
+export function claimDueFollowUps(db: Db, now: Date, limit = 50) {
+  return many<DueLead>(
+    db,
+    `update sidecar.leads set follow_up_notified_at = follow_up_at
+      where id in (
+        select id from sidecar.leads
+         where follow_up_at <= $1::timestamptz
+           and follow_up_notified_at is distinct from follow_up_at
+           and stage not in ('won', 'lost', 'spam')
+         order by follow_up_at limit $2)
+      returning id, display_name, full_name, assignee_id, next_action, follow_up_at`,
+    [now.toISOString(), limit],
+  );
 }

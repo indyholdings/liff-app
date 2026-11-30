@@ -115,6 +115,7 @@ window.SIDECAR_CONFIG = {
 
   var host = {
     copy: SidecarUI.copyText,
+    startLeadId: new URLSearchParams(location.search).get('lead'),
     config: { apiUrlEditable: !presetUrl },
     saveConfig: async function (c) {
       await store.set({ sidecarApiUrl: presetUrl ? null : c.apiUrl, sidecarToken: c.token || null });

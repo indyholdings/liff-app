@@ -1,6 +1,6 @@
 // Shared shapes. Mirrors docs/sidecar-contract.md.
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 export const STAGES = [
   "new", "interested", "quoted", "awaiting_payment", "paid", "booked", "won", "lost", "spam",
@@ -93,7 +93,8 @@ export interface Msg {
   text: string | null; media_id: number | null; sent_at: string | Date;
 }
 
-export interface Staff { id: number; name: string; role: "admin" | "agent"; }
+// notify_linked: whether this person gets alerts in their own LINE (only on /api/me).
+export interface Staff { id: number; name: string; role: "admin" | "agent"; notify_linked?: boolean; }
 
 export interface Settings { shop_name: string; payment_instructions: string; }
 
@@ -155,11 +156,18 @@ export interface Deps {
     PROFILE?: string;
     // Where verified webhook calls are relayed, when another system also needs them.
     FORWARD_WEBHOOK_URL?: string;
+    // The staff web app; alerts link to it with ?lead=<id>.
+    APP_URL?: string;
   };
   line: {
     getProfile(userId: string): Promise<{ displayName: string; pictureUrl?: string } | null>;
     getContent(messageId: string): Promise<{ bytes: Uint8Array; contentType: string }>;
     verifyIdToken(idToken: string): Promise<{ sub: string; name?: string } | null>;
+    // Staff alerts. Absent means alerts are off (tests, or a deployment without them).
+    push?(to: string, text: string): Promise<void>;
+    reply?(replyToken: string, text: string): Promise<void>;
+    // The OA's basic id ("@abc1234"), for the link that opens a chat with it.
+    basicId?(): Promise<string | null>;
   };
   storage: {
     upload(path: string, bytes: Uint8Array, contentType: string): Promise<void>;

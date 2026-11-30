@@ -8,6 +8,7 @@
 //
 // Dev-only route:
 //   POST /dev/line-message { userId, displayName?, text? , image?: { kind: "slip" | "product", amount? } }
+//   GET  /dev/pushes       LINE alerts that would have gone to staff
 // It sends a correctly signed LINE webhook call through the real handler, so the
 // lead card updates the way it would in production (debounce is 300 ms here).
 //
@@ -597,6 +598,10 @@ const deps: Deps = {
     getProfile: async (userId) => profiles.get(userId) ?? { displayName: `ลูกค้า ${userId.slice(-4)}` },
     getContent: async (messageId) => ({ bytes: lineContent.get(messageId) ?? new Uint8Array(), contentType: "image/png" }),
     verifyIdToken: async (token) => (token.startsWith("dev-line:") ? { sub: token.slice(9), name: "dev" } : null),
+    // Staff alerts are printed and kept for GET /dev/pushes instead of going to LINE.
+    push: async (to, text) => { pushes.push({ to, text, at: new Date().toISOString() }); console.log(`[dev] LINE alert → ${to}\n${text}`); },
+    reply: async (_token, text) => { console.log(`[dev] LINE reply\n${text}`); },
+    basicId: async () => "@devshop",
   },
   storage: {
     upload: async (path, bytes, contentType) => { stored.set(path, { bytes, contentType }); },
@@ -610,6 +615,7 @@ const deps: Deps = {
 };
 
 let counter = 0;
+const pushes: { to: string; text: string; at: string }[] = [];
 
 async function simulateLineMessage(body: any): Promise<Response> {
   const userId = String(body.userId ?? "").trim();
@@ -671,7 +677,9 @@ const server = createServer(async (req, res) => {
     });
 
     let response: Response;
-    if (url.pathname === "/dev/line-message" && req.method === "POST") {
+    if (url.pathname === "/dev/pushes" && req.method === "GET") {
+      response = Response.json({ ok: true, pushes });
+    } else if (url.pathname === "/dev/line-message" && req.method === "POST") {
       response = await simulateLineMessage(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
     } else if (req.method === "OPTIONS" || isApp(url.pathname)) {
       response = await handle(request, deps);

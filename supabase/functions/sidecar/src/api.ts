@@ -363,6 +363,45 @@ const staffLinkLine: Handler = async ({ req, deps, staff }) => {
   return ok({ staff: await repo.bindStaffLine(deps.db, staff.id, identity.sub) });
 };
 
+// ---- staff alerts in LINE ----
+
+const NOTIFY_CODE_MINUTES = 15;
+
+// A one-time code the staff member sends to the OA from their own LINE.
+const notifyCode: Handler = async ({ deps, staff }) => {
+  if (!deps.line.push) throw new HttpError("not_configured", "LINE alerts are not available on this server");
+  const expires = new Date(deps.now().getTime() + NOTIFY_CODE_MINUTES * 60_000);
+  let code = "";
+  for (let attempt = 0; attempt < 5 && !code; attempt++) {
+    const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+    try {
+      await repo.setNotifyCode(deps.db, staff.id, candidate, expires);
+      code = candidate;
+    } catch { /* another staff member holds the same code right now; draw again */ }
+  }
+  if (!code) throw new HttpError("internal", "Could not create a code, try again");
+  const message = `เชื่อม ${code}`;
+  const basicId = deps.line.basicId ? await deps.line.basicId().catch(() => null) : null;
+  return ok({
+    code, message, expires_at: expires.toISOString(), oa_basic_id: basicId,
+    oa_link: basicId ? `https://line.me/R/oaMessage/${encodeURIComponent(basicId)}/?${encodeURIComponent(message)}` : null,
+  });
+};
+
+const notifyOff: Handler = async ({ deps, staff }) => {
+  await repo.clearNotify(deps.db, staff.id);
+  return ok();
+};
+
+const notifyTest: Handler = async ({ deps, staff }) => {
+  const push = deps.line.push;
+  if (!push) throw new HttpError("not_configured", "LINE alerts are not available on this server");
+  const to = await repo.staffNotifyId(deps.db, staff.id);
+  if (!to) throw badRequest("This account does not get LINE alerts yet");
+  await push(to, `🔔 ทดสอบการแจ้งเตือนจาก Sidecar\nถึงคุณ${staff.name} ใช้งานได้แล้ว`);
+  return ok();
+};
+
 async function adminCreateStaff(req: Request, deps: Deps): Promise<Response> {
   const key = req.headers.get("x-admin-key") ?? "";
   if (!deps.env.SIDECAR_ADMIN_KEY) throw new HttpError("not_configured", "SIDECAR_ADMIN_KEY is not set");
@@ -382,6 +421,9 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["GET", /^\/api\/config$/, config],
   ["GET", /^\/api\/staff$/, staffList],
   ["POST", /^\/api\/staff\/link-line$/, staffLinkLine],
+  ["POST", /^\/api\/staff\/notify-code$/, notifyCode],
+  ["POST", /^\/api\/staff\/notify-test$/, notifyTest],
+  ["DELETE", /^\/api\/staff\/notify$/, notifyOff],
   ["GET", /^\/api\/leads$/, leadsList],
   ["GET", /^\/api\/leads\/by-chat\/([^/]+)$/, leadByChat],
   ["GET", /^\/api\/leads\/(\d+)$/, leadGet],

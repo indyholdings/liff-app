@@ -71,6 +71,7 @@ methods `GET, POST, PUT, PATCH, DELETE, OPTIONS`. `OPTIONS` returns 204.
 | Route | Notes |
 |---|---|
 | `GET /health` | `{ ok, version, configured, missing }` — `missing` lists the names of unset secrets, never values |
+| `POST /cron/follow-ups` | Sends a LINE alert for every follow-up that has come due and was not announced yet, then returns `{ due, sent }`. No key: extra calls send nothing new. Run by pg_cron every 15 minutes. |
 | `POST /webhook` | LINE Messaging API. Verifies `x-line-signature` (base64 HMAC-SHA256 of the raw body with the channel secret); 401 on mismatch. Stores events, returns 200 at once, analyses in `defer`. 503 `not_configured` while a secret is missing; 500 if an event could not be stored, so LINE redelivers. |
 
 ### Staff API (`/api/*`)
@@ -100,6 +101,9 @@ for a staff row already bound to that LINE user. Tokens are stored as SHA-256 he
 | `GET /api/settings` | | `{ settings: { shop_name, payment_instructions } }` |
 | `PUT /api/settings` | same keys | `{ settings }` (role admin) |
 | `POST /api/staff/link-line` | Bearer token plus `X-Line-Id-Token` | `{ staff }` binds the LINE user to the staff row |
+| `POST /api/staff/notify-code` | | `{ code, message, expires_at, oa_basic_id, oa_link }` a 6-digit code, valid 15 minutes and once. The staff member sends `message` ("เชื่อม 123456") to the OA from their own LINE; `oa_link` opens that chat with the message typed in. |
+| `POST /api/staff/notify-test` | | `{}` pushes a test alert to the caller; 400 when their LINE is not linked |
+| `DELETE /api/staff/notify` | | `{}` turns the caller's alerts off |
 | `POST /api/admin/staff` | header `X-Admin-Key`; `{ name, role? }` | `{ staff, token }` token is shown once |
 
 ## Shapes
@@ -272,3 +276,21 @@ Sage `#DEE8DC`; Thai and Latin text in Sarabun, bundled with the build. Forest i
 structural colour (header, active states), Coral marks the one primary action per view,
 Ivory is the page background and Sage the quiet fill. The logo is used as supplied, never
 redrawn or recoloured.
+
+## Staff alerts in LINE (v0.3)
+
+Staff link their own LINE by sending a one-time code to the shop's OA (Settings → แจ้งเตือนเข้า LINE).
+The webhook matches `เชื่อม <6 digits>` or `link <6 digits>` before anything else: a valid code stores the
+sender's user id in `staff.notify_user_id`, replies to confirm (a reply is free) and creates no lead. A wrong
+or expired code is an ordinary customer message. `GET /api/me` adds `notify_linked`.
+
+| Alert | When | Sent once per |
+|---|---|---|
+| 🆕 new customer | the first card is written for a lead (not spam) | lead |
+| 💰 slip | an image is read as a slip | image |
+| ⏰ follow-up | `follow_up_at` has passed, the lead is not won/lost/spam (`/cron/follow-ups`) | follow-up time |
+
+Recipients: the lead's assignee when they have alerts on, otherwise everyone who does. Each alert links to
+the staff web app with `?lead=<id>`, which opens that lead: the URL comes from the `SIDECAR_APP_URL` secret or
+the `app_url` row in `sidecar.settings`. Alerts use the Messaging API push call, so each one counts toward the
+OA's monthly message quota, once per person alerted. A failed push is logged and never blocks the webhook.

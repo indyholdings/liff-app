@@ -745,3 +745,11 @@ html[data-theme="globallink"] body { background: #f5f2e9; }
    one. flex-direction matters too: Chromium lays a select out as a flex box, and a column there
    pushes the text to the top of a taller (touch) field. */
 select.sc-pinput.sc-empty { display: block; flex-direction: row; gap: 0; padding: 5px 26px 5px 8px; text-align: start; }
+
+/* ------------------------------------------------------------------ LINE alerts (settings) */
+.sc-alert-on { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #06c755 12%, transparent); color: inherit; font-weight: 600; }
+.sc-alert-on svg { width: 18px; height: 18px; color: #06c755; flex: none; }
+.sc-alert-on span { flex: 1; min-width: 0; }
+a.sc-btn { text-decoration: none; }
+.sc-alert-code { display: grid; gap: 8px; }
+.sc-alert-msg { font: 700 26px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .04em; padding: 10px 12px; border-radius: 10px; border: 1.5px dashed currentColor; text-align: center; user-select: all; }
