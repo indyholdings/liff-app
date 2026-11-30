@@ -2,7 +2,7 @@
 
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createDb, createHarness, resetDb, type Harness, type TestDb } from "./helpers.ts";
+import { createDb, createHarness, emptyAnalysis, resetDb, type Harness, type TestDb } from "./helpers.ts";
 
 let pg: TestDb;
 before(async () => { pg = await createDb(); });
@@ -19,6 +19,7 @@ function withStore(h: Harness) {
     status: async () => Object.fromEntries(names.map((n) => [n, !!stored[n]])),
     save: async (values) => { Object.assign(stored, values); h.deps.missing = names.filter((n) => !stored[n]); },
     checkLineToken: async (token) => (token === "good-token" ? "@shoptest" : null),
+    checkAnthropicKey: async (key) => key !== "sk-ant-revoked",
   };
   return stored;
 }
@@ -46,6 +47,7 @@ describe("admin secrets", () => {
       { line_channel_secret: "2008123456" },
       { anthropic_api_key: "sk-proj-abc" },
       { line_channel_access_token: "bad-token" },
+      { anthropic_api_key: "sk-ant-revoked" },
       { line_channel_secret: "abc def" },
       {},
     ]) {
@@ -53,6 +55,23 @@ describe("admin secrets", () => {
       assert.equal(res.status, 400, JSON.stringify(body));
     }
     assert.deepEqual(stored, {});
+  });
+
+  it("writes the missing cards once a working key is saved", async () => {
+    const h = createHarness(pg);
+    await h.seedStaff();
+    h.deps.brain.analyzeConversation = async () => { throw new Error("invalid x-api-key"); };
+    await h.webhook([h.textEvent("U1", "สนใจค่ะ"), h.textEvent("U2", "สวัสดี")]);
+    await h.settle();
+    withStore(h);
+    const before = await pg.query(`select count(*)::int as n from sidecar.leads where ai_summary is null`);
+    assert.equal(before.rows[0].n, 2);
+
+    h.deps.brain.analyzeConversation = async () => emptyAnalysis({ summary: "สรุปแล้ว" });
+    assert.equal((await h.api("PUT", "/api/admin/secrets", { anthropic_api_key: "sk-ant-good" })).status, 200);
+    await h.settle();
+    const after = await pg.query(`select count(*)::int as n from sidecar.leads where ai_summary = 'สรุปแล้ว'`);
+    assert.equal(after.rows[0].n, 2);
   });
 
   it("is for admins only", async () => {

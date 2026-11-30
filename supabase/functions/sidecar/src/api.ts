@@ -6,7 +6,7 @@ import {
   LOCKABLE_FIELDS, MEDIA_CATEGORIES, ORDER_STATUSES, PAYMENT_METHODS, STAGES,
 } from "./types.ts";
 import * as repo from "./repo.ts";
-import { analyseLead } from "./agent.ts";
+import { analyseLead, analyseLeadsWithoutCard } from "./agent.ts";
 import { buildOrderSummary } from "./summary.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
 import {
@@ -444,6 +444,9 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
   }
   const key = values.ANTHROPIC_API_KEY;
   if (key && !key.startsWith("sk-ant-")) throw badRequest("Claude API key ต้องขึ้นต้นด้วย sk-ant-");
+  if (key && !(await store.checkAnthropicKey(key))) {
+    throw badRequest("Anthropic ไม่รับ Claude API key นี้ (key ผิด ถูกลบ หรือคัดลอกมาไม่ครบ) สร้าง key ใหม่แล้ววางอีกครั้ง");
+  }
   let basicId: string | null = null;
   const token = values.SIDECAR_LINE_CHANNEL_ACCESS_TOKEN;
   if (token) {
@@ -451,6 +454,8 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
     if (!basicId) throw badRequest("LINE ไม่รับ Channel access token นี้ ลองกด Issue ใหม่ในแท็บ Messaging API แล้ววางอีกครั้ง");
   }
   await store.save(values);
+  // Chats that arrived while the key was missing or wrong get their card now.
+  if (key) deps.defer(analyseLeadsWithoutCard(deps));
   return ok({ saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId });
 };
 

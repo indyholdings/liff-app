@@ -188,6 +188,8 @@ export interface Deps {
     save(values: Record<string, string>): Promise<void>;
     // The OA's basic id when LINE accepts this access token, null when it does not.
     checkLineToken(token: string): Promise<string | null>;
+    // False when Anthropic refuses the key.
+    checkAnthropicKey(key: string): Promise<boolean>;
   };
   log?(message: string, detail?: unknown): void;
 }

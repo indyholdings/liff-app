@@ -225,6 +225,17 @@ const secrets: Deps["secrets"] = {
     }
     await refreshSecrets(true);
   },
+  async checkAnthropicKey(key) {
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/models?limit=1", {
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      return res.status !== 401 && res.status !== 403;
+    } catch {
+      return true; // Anthropic unreachable: do not block saving over a network problem
+    }
+  },
   async checkLineToken(token) {
     const res = await fetch("https://api.line.me/v2/bot/info", { headers: lineHeaders(token) });
     if (!res.ok) return null;

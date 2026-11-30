@@ -173,6 +173,20 @@ export async function linkChat(db: Db, leadId: number, chatId: string, now: Date
   await updateLead(db, leadId, { chat_id: chatId }, now);
 }
 
+// Leads from the last three days that have messages but no card yet, newest first.
+export async function leadsWithoutCard(db: Db, now: Date, limit: number): Promise<number[]> {
+  const rows = await many<{ id: number }>(
+    db,
+    `select l.id from sidecar.leads l
+      where l.ai_summary is null and l.stage <> 'spam'
+        and l.last_message_at > $1::timestamptz - interval '3 days'
+        and exists (select 1 from sidecar.messages m where m.lead_id = l.id)
+      order by l.last_message_at desc limit $2`,
+    [now.toISOString(), limit],
+  );
+  return rows.map((r) => r.id);
+}
+
 // Takes the analysis slot for a lead. A slot older than two minutes is treated as abandoned.
 export async function claimLead(db: Db, leadId: number, now: Date): Promise<boolean> {
   const stale = new Date(now.getTime() - 120_000).toISOString();

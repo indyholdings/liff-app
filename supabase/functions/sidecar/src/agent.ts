@@ -87,6 +87,24 @@ export async function analyseLead(deps: Deps, leadId: number): Promise<void> {
   await repo.markAnalysed(deps.db, leadId, messages[messages.length - 1].id);
 }
 
+// Writes the first card for recent chats that have none, for example because the
+// model key was missing when they arrived. One at a time, each under the lead's claim.
+export async function analyseLeadsWithoutCard(deps: Deps, limit = 20): Promise<number> {
+  let done = 0;
+  for (const leadId of await repo.leadsWithoutCard(deps.db, deps.now(), limit)) {
+    if (!(await repo.claimLead(deps.db, leadId, deps.now()))) continue;
+    try {
+      await analyseLead(deps, leadId);
+      done++;
+    } catch (err) {
+      logError(deps, `lead ${leadId}: catch-up analysis failed`, err);
+    } finally {
+      await repo.releaseLead(deps.db, leadId);
+    }
+  }
+  return done;
+}
+
 const FUNNEL: Stage[] = [...AGENT_STAGES];
 
 async function applyAnalysis(deps: Deps, lead: Lead, a: Analysis): Promise<void> {

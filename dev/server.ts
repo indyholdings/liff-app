@@ -620,6 +620,7 @@ const deps: Deps = {
     status: async () => Object.fromEntries(DEV_SECRET_NAMES.map((n) => [n, !!devSecrets[n]])),
     save: async (values) => { Object.assign(devSecrets, values); },
     checkLineToken: async (token) => (token === "dev-good-token" ? "@devshop" : null),
+    checkAnthropicKey: async (key) => key !== "sk-ant-revoked",
   },
 };
 
