@@ -588,13 +588,14 @@ await (ESTATE ? seedEstate() : seed());
 
 // ---- wiring ----
 
-const DEV_SECRET_NAMES = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY"];
+const DEV_SECRET_NAMES = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY", "SIDECAR_TELEGRAM_BOT_TOKEN"];
 const devSecrets: Record<string, string> = {};
 
 const deps: Deps = {
   db: { query: (sql, params) => pg.query(sql, params as any[]) as Promise<{ rows: any[] }> },
   env: {
     LINE_CHANNEL_SECRET: SECRET, LINE_CHANNEL_ACCESS_TOKEN: "dev", SIDECAR_ADMIN_KEY: ADMIN_KEY, DEBOUNCE_MS: "300",
+    APP_URL: `http://localhost:${PORT}/staff.html`,
     ...(ESTATE ? { PROFILE: "real_estate" } : {}),
   },
   line: {
@@ -615,12 +616,23 @@ const deps: Deps = {
   now: () => new Date(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   missing: [],
+  // The Telegram bot: messages are printed and kept for GET /dev/pushes. Updates can be
+  // posted to /telegram with the header X-Telegram-Bot-Api-Secret-Token: dev-telegram.
+  telegram: {
+    send: async (chat, text, button) => {
+      pushes.push({ to: "telegram:" + chat, text: button ? `${text}\n[${button.text}] ${button.url}` : text, at: new Date().toISOString() });
+      console.log(`[dev] Telegram → ${chat}\n${text}${button ? `\n[${button.text}] ${button.url}` : ""}`);
+    },
+    username: async () => "devshop_bot",
+    webhookSecret: async () => "dev-telegram",
+  },
   // The admin "เชื่อมระบบ" form: kept in memory; "dev-good-token" is the token LINE accepts.
   secrets: {
     status: async () => Object.fromEntries(DEV_SECRET_NAMES.map((n) => [n, !!devSecrets[n]])),
     save: async (values) => { Object.assign(devSecrets, values); },
     checkLineToken: async (token) => (token === "dev-good-token" ? "@devshop" : null),
     checkAnthropicKey: async (key) => key !== "sk-ant-revoked",
+    checkTelegramToken: async (token) => (token.includes(":") ? "devshop_bot" : null),
   },
 };
 

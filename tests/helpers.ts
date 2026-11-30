@@ -59,7 +59,7 @@ export async function createDb(): Promise<TestDb> {
 export async function resetDb(pg: TestDb): Promise<void> {
   await pg.exec(`
     truncate sidecar.order_items, sidecar.orders, sidecar.notes, sidecar.messages, sidecar.media,
-      sidecar.webhook_events, sidecar.leads, sidecar.products, sidecar.staff, sidecar.notifications restart identity cascade;
+      sidecar.webhook_events, sidecar.leads, sidecar.products, sidecar.staff, sidecar.notifications, sidecar.invites restart identity cascade;
     delete from sidecar.settings where key not in ('shop_name', 'payment_instructions');
     update sidecar.settings set value = 'ร้านทดสอบ' where key = 'shop_name';
     update sidecar.settings set value = 'โอนเข้าบัญชี 000-0-00000-0' where key = 'payment_instructions';
@@ -88,6 +88,10 @@ export interface Harness {
   // LINE messages sent to staff.
   pushes: { to: string; text: string }[];
   replies: { token: string; text: string }[];
+  // Telegram messages the bot sent.
+  telegrams: { chat: string; text: string; button?: { text: string; url: string } }[];
+  // Sends an update to the Telegram webhook as the given chat.
+  telegram(chatId: string, text: string, opts?: { secret?: string; chatType?: string }): Promise<{ status: number; body: any }>;
   clock: Date;
   logs: string[];
   // Background work.
@@ -113,7 +117,7 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
     nextAnalysis: emptyAnalysis(),
     nextImage: { category: "other", caption: null, slip: null } as ImageAnalysis,
     content: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" },
-    profiles: new Map(), idTokens: new Map(), pushes: [], replies: [],
+    profiles: new Map(), idTokens: new Map(), pushes: [], replies: [], telegrams: [],
     clock: new Date("2026-11-23T10:00:00.000Z"),
     logs: [],
   } as unknown as Harness;
@@ -128,6 +132,11 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
       push: async (to, text) => { h.pushes.push({ to, text }); },
       reply: async (token, text) => { h.replies.push({ token, text }); },
       basicId: async () => "@shoptest",
+    },
+    telegram: {
+      send: async (chat, text, button) => { h.telegrams.push({ chat, text, ...(button ? { button } : {}) }); },
+      username: async () => "gltools_bot",
+      webhookSecret: async () => "tg-secret",
     },
     storage: {
       upload: async (path, bytes, contentType) => { h.uploads.set(path, { bytes, contentType }); },
@@ -170,6 +179,15 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
     const signature = o.signature ?? await hmacSha256Base64(SECRET, raw);
     const res = await handle(new Request(BASE + "/webhook", {
       method: "POST", headers: { "x-line-signature": signature, "Content-Type": "application/json" }, body: raw,
+    }), h.deps);
+    return { status: res.status, body: await res.json() };
+  };
+
+  h.telegram = async (chatId, text, o = {}) => {
+    const res = await handle(new Request(BASE + "/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-telegram-bot-api-secret-token": o.secret ?? "tg-secret" },
+      body: JSON.stringify({ update_id: ++seq, message: { message_id: seq, chat: { id: Number(chatId), type: o.chatType ?? "private" }, from: { first_name: "ทดสอบ" }, text } }),
     }), h.deps);
     return { status: res.status, body: await res.json() };
   };

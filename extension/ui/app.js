@@ -2176,15 +2176,18 @@
           hint: 'channel เดียวกัน → แท็บ Messaging API → ล่างสุด Channel access token → Issue' },
         { field: 'anthropic_api_key', name: 'ANTHROPIC_API_KEY', label: 'Claude API key',
           hint: 'console.anthropic.com → API keys → Create key (ขึ้นต้นด้วย sk-ant-)' },
+        { field: 'telegram_bot_token', name: 'SIDECAR_TELEGRAM_BOT_TOKEN', label: 'Telegram bot token (แจ้งเตือนฟรี)', optional: true,
+          hint: 'Telegram → @BotFather → /mybots → เลือกบอท → API Token' },
       ];
       const LINKS = {
         line_channel_secret: 'https://developers.line.biz/console/',
         line_channel_access_token: 'https://developers.line.biz/console/',
         anthropic_api_key: 'https://console.anthropic.com/settings/keys',
+        telegram_bot_token: 'https://t.me/BotFather',
       };
       const draw = (r) => {
         const set = r.secrets || {};
-        const done = FIELDS.every((f) => set[f.name]);
+        const done = FIELDS.every((f) => f.optional || set[f.name]);
         const inputs = {};
         const rows = FIELDS.map((f) => {
           inputs[f.field] = h('input', { class: 'sc-input', type: 'password', autocomplete: 'off', spellcheck: 'false',
@@ -2197,7 +2200,7 @@
         const save = h('button', { type: 'submit', class: 'sc-btn sc-primary', 'data-sc': 'connect-save' }, 'บันทึกและตรวจสอบ');
         fill(box,
           h('div', { class: done ? 'sc-alert-on' : 'sc-muted sc-small', 'data-sc': done ? 'connect-done' : 'connect-todo' },
-            done ? [icon('check'), h('span', null, 'ระบบพร้อมรับข้อความลูกค้า' + (r.oa_basic_id ? ' จาก ' + r.oa_basic_id : ''))]
+            done ? [icon('check'), h('span', null, 'ระบบพร้อมรับข้อความลูกค้า' + (r.oa_basic_id ? ' จาก ' + r.oa_basic_id : '') + (r.telegram_bot ? ' · บอท @' + r.telegram_bot : ''))]
               : 'วางค่าที่ยังขาด แล้วกดบันทึก ระบบตรวจกับ LINE ให้ก่อนเก็บ ค่าถูกเก็บแบบเข้ารหัสและไม่แสดงกลับมาอีก'),
           h('form', { class: 'sc-stack', onsubmit: async (e) => {
             e.preventDefault();
@@ -2207,7 +2210,7 @@
             save.disabled = true;
             try {
               const res = await app.api.put('/api/admin/secrets', body);
-              app.toast('บันทึกแล้ว' + (res.oa_basic_id ? ' · เชื่อม OA ' + res.oa_basic_id + ' สำเร็จ' : ''), 'ok');
+              app.toast('บันทึกแล้ว' + (res.oa_basic_id ? ' · เชื่อม OA ' + res.oa_basic_id + ' สำเร็จ' : '') + (res.telegram_bot ? ' · เชื่อมบอท @' + res.telegram_bot + ' สำเร็จ' : ''), 'ok');
               draw(res);
             } catch (err) {
               app.toast(err.message, 'err');
@@ -2224,64 +2227,61 @@
       return section('เชื่อมระบบ (แอดมิน)', null, box);
     }
 
-    /** Alerts in the staff member's own LINE: link with a one-time code sent to the OA. */
+    /** Alerts in the staff member's own Telegram chat with the shop's bot: free, no LINE quota. */
     alertsSection() {
       const app = this.app;
       const box = h('div', { 'data-sc': 'alerts' });
       const stopPoll = () => { clearInterval(this.alertPoll); this.alertPoll = null; };
-      const draw = () => {
-        const linked = !!(app.me && app.me.notify_linked);
-        if (linked) stopPoll();
-        fill(box, linked
-          ? [
-            h('div', { class: 'sc-alert-on', 'data-sc': 'alerts-on' }, icon('check'), h('span', null, 'เปิดอยู่: ลูกค้าใหม่ สลิป และนัดติดตาม จะแจ้งเข้า LINE ของคุณ')),
-            h('div', { class: 'sc-row-gap' },
-              h('button', { type: 'button', class: 'sc-btn sc-small', 'data-sc': 'alerts-test', onclick: (e) => run(e.currentTarget, async () => {
-                await app.api.post('/api/staff/notify-test', {});
-                app.toast('ส่งข้อความทดสอบแล้ว ดูใน LINE ได้เลย', 'ok');
-              }) }, 'ส่งทดสอบ'),
-              h('button', { type: 'button', class: 'sc-btn sc-small sc-ghost', 'data-sc': 'alerts-off', onclick: (e) => run(e.currentTarget, async () => {
-                await app.api.del('/api/staff/notify');
-                app.me.notify_linked = false;
-                draw();
-              }) }, 'ปิดการแจ้งเตือน')),
-          ]
-          : [
-            h('div', { class: 'sc-muted sc-small' }, 'รับแจ้งเตือนเข้า LINE ส่วนตัวเมื่อมีลูกค้าใหม่ ลูกค้าส่งสลิป หรือถึงเวลาติดตาม'),
-            h('div', null, h('button', { type: 'button', class: 'sc-btn sc-primary', 'data-sc': 'alerts-start', onclick: (e) => run(e.currentTarget, start) }, 'เปิดการแจ้งเตือนเข้า LINE')),
-          ]);
-      };
       const run = async (btn, fn) => {
         btn.disabled = true;
         try { await fn(); } catch (err) { app.toast(err.message, 'err'); }
         btn.disabled = false;
       };
+      const draw = () => {
+        const linked = !!(app.me && app.me.telegram_linked);
+        if (linked) stopPoll();
+        fill(box, linked
+          ? [
+            h('div', { class: 'sc-alert-on', 'data-sc': 'alerts-on' }, icon('check'), h('span', null, 'เปิดอยู่: ลูกค้าใหม่ สลิป และนัดติดตาม จะแจ้งใน Telegram ของคุณ')),
+            h('div', { class: 'sc-row-gap' },
+              h('button', { type: 'button', class: 'sc-btn sc-small', 'data-sc': 'alerts-test', onclick: (e) => run(e.currentTarget, async () => {
+                await app.api.post('/api/staff/notify-test', {});
+                app.toast('ส่งข้อความทดสอบแล้ว ดูใน Telegram ได้เลย', 'ok');
+              }) }, 'ส่งทดสอบ'),
+              h('button', { type: 'button', class: 'sc-btn sc-small sc-ghost', 'data-sc': 'alerts-off', onclick: (e) => run(e.currentTarget, async () => {
+                await app.api.del('/api/staff/telegram');
+                app.me.telegram_linked = false;
+                draw();
+              }) }, 'ปิดการแจ้งเตือน')),
+          ]
+          : [
+            h('div', { class: 'sc-muted sc-small' }, 'รับแจ้งเตือนเมื่อมีลูกค้าใหม่ ลูกค้าส่งสลิป หรือถึงเวลาติดตาม ผ่านบอท Telegram ของร้าน ฟรี ไม่ใช้โควตาข้อความ LINE'),
+            h('div', null, h('button', { type: 'button', class: 'sc-btn sc-primary', 'data-sc': 'alerts-start', onclick: (e) => run(e.currentTarget, start) }, 'เชื่อม Telegram')),
+          ]);
+      };
       const start = async () => {
-        const r = await app.api.post('/api/staff/notify-code', {});
+        const r = await app.api.post('/api/staff/telegram-code', {});
         const until = new Date(r.expires_at);
         fill(box,
           h('div', { class: 'sc-alert-code', 'data-sc': 'alerts-code' },
-            h('div', { class: 'sc-muted sc-small' }, 'ส่งข้อความนี้จาก LINE ของคุณไปที่ ' + (r.oa_basic_id || 'LINE OA ของร้าน')),
-            h('div', { class: 'sc-alert-msg' }, r.message),
-            h('div', { class: 'sc-row-gap' },
-              r.oa_link ? h('a', { class: 'sc-btn sc-primary', href: r.oa_link, target: '_blank', rel: 'noopener', 'data-sc': 'alerts-open' }, 'เปิด LINE แล้วกดส่ง') : null,
-              h('button', { type: 'button', class: 'sc-btn sc-small', onclick: () => (app.host.copy || copyText)(r.message).then(() => app.toast('คัดลอกแล้ว', 'ok'), () => {}) }, 'คัดลอก')),
-            h('div', { class: 'sc-muted sc-small' }, 'รหัสใช้ได้ครั้งเดียว ถึง ' + until.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. · หน้านี้จะเปลี่ยนเองเมื่อเชื่อมสำเร็จ')));
+            h('div', { class: 'sc-muted sc-small' }, 'กดปุ่มด้านล่าง แล้วกด Start ใน Telegram (@' + r.bot + ')'),
+            h('div', null, h('a', { class: 'sc-btn sc-primary', href: r.link, target: '_blank', rel: 'noopener', 'data-sc': 'alerts-open' }, 'เปิด Telegram แล้วกด Start')),
+            h('div', { class: 'sc-muted sc-small' }, 'ลิงก์ใช้ได้ครั้งเดียว ถึง ' + until.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น. · หน้านี้จะเปลี่ยนเองเมื่อเชื่อมสำเร็จ')));
         stopPoll();
         this.alertPoll = setInterval(async () => {
           if (!box.isConnected || Date.now() > until.getTime()) { stopPoll(); if (box.isConnected) draw(); return; }
           try {
             const me = await app.api.get('/api/me');
-            if (me.staff && me.staff.notify_linked) {
+            if (me.staff && me.staff.telegram_linked) {
               app.me = me.staff;
               draw();
-              app.toast('เชื่อมการแจ้งเตือนเข้า LINE แล้ว', 'ok');
+              app.toast('เชื่อม Telegram แล้ว', 'ok');
             }
           } catch (_) { /* try again on the next tick */ }
         }, 3000);
       };
       draw();
-      return section('แจ้งเตือนเข้า LINE', null, box);
+      return section('แจ้งเตือนผ่าน Telegram', null, box);
     }
     async linkLine(btn) {
       btn.disabled = true;

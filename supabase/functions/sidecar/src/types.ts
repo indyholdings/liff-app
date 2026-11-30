@@ -1,6 +1,6 @@
 // Shared shapes. Mirrors docs/sidecar-contract.md.
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 export const STAGES = [
   "new", "interested", "quoted", "awaiting_payment", "paid", "booked", "won", "lost", "spam",
@@ -93,8 +93,8 @@ export interface Msg {
   text: string | null; media_id: number | null; sent_at: string | Date;
 }
 
-// notify_linked: whether this person gets alerts in their own LINE (only on /api/me).
-export interface Staff { id: number; name: string; role: "admin" | "agent"; notify_linked?: boolean; }
+// notify_linked / telegram_linked: where this person gets alerts (only on /api/me).
+export interface Staff { id: number; name: string; role: "admin" | "agent"; notify_linked?: boolean; telegram_linked?: boolean; }
 
 export interface Settings { shop_name: string; payment_instructions: string; }
 
@@ -181,6 +181,13 @@ export interface Deps {
   forward?(rawBody: string, signature: string): Promise<void>;
   // Names of required secrets that are not set. Names only, never values.
   missing?: string[];
+  // The shop's Telegram bot, for staff alerts and invites. Absent when no bot token is set.
+  telegram?: {
+    send(chatId: string, text: string, button?: { text: string; url: string }): Promise<void>;
+    username(): Promise<string | null>;
+    // The value Telegram sends in X-Telegram-Bot-Api-Secret-Token with each update.
+    webhookSecret(): Promise<string>;
+  };
   // Secrets an admin enters in the app instead of the Supabase dashboard (kept in
   // Supabase Vault). A dashboard secret of the same name wins.
   secrets?: {
@@ -190,6 +197,8 @@ export interface Deps {
     checkLineToken(token: string): Promise<string | null>;
     // False when Anthropic refuses the key.
     checkAnthropicKey(key: string): Promise<boolean>;
+    // The bot's username when Telegram accepts this bot token, null when it does not.
+    checkTelegramToken(token: string): Promise<string | null>;
   };
   log?(message: string, detail?: unknown): void;
 }

@@ -394,11 +394,33 @@ const notifyOff: Handler = async ({ deps, staff }) => {
 };
 
 const notifyTest: Handler = async ({ deps, staff }) => {
+  const text = `🔔 ทดสอบการแจ้งเตือนจาก Sidecar\nถึงคุณ${staff.name} ใช้งานได้แล้ว`;
+  const me = await repo.staffByTokenHashOrId(deps.db, staff.id);
+  if (me?.telegram_chat_id && deps.telegram) {
+    await deps.telegram.send(me.telegram_chat_id, text);
+    return ok({ via: "telegram" });
+  }
   const push = deps.line.push;
-  if (!push) throw new HttpError("not_configured", "LINE alerts are not available on this server");
-  const to = await repo.staffNotifyId(deps.db, staff.id);
-  if (!to) throw badRequest("This account does not get LINE alerts yet");
-  await push(to, `🔔 ทดสอบการแจ้งเตือนจาก Sidecar\nถึงคุณ${staff.name} ใช้งานได้แล้ว`);
+  if (me?.notify_user_id && push) {
+    await push(me.notify_user_id, text);
+    return ok({ via: "line" });
+  }
+  throw badRequest("บัญชีนี้ยังไม่ได้เชื่อมการแจ้งเตือน");
+};
+
+// A one-tap link to the shop's Telegram bot that ties this chat to the caller.
+const telegramCode: Handler = async ({ deps, staff }) => {
+  const tg = deps.telegram;
+  const bot = tg ? await tg.username().catch(() => null) : null;
+  if (!tg || !bot) throw new HttpError("not_configured", "ยังไม่ได้เชื่อม Telegram bot (แอดมิน: ตั้งค่า → เชื่อมระบบ)");
+  const code = randomToken().slice(3, 15).replace(/[-_]/g, "x");
+  const expires = new Date(deps.now().getTime() + NOTIFY_CODE_MINUTES * 60_000);
+  await repo.setTelegramCode(deps.db, staff.id, code, expires);
+  return ok({ link: `https://t.me/${bot}?start=lnk_${code}`, bot, expires_at: expires.toISOString() });
+};
+
+const telegramOff: Handler = async ({ deps, staff }) => {
+  await repo.clearTelegram(deps.db, staff.id);
   return ok();
 };
 
@@ -409,6 +431,7 @@ const APP_SECRETS = {
   line_channel_secret: "SIDECAR_LINE_CHANNEL_SECRET",
   line_channel_access_token: "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN",
   anthropic_api_key: "ANTHROPIC_API_KEY",
+  telegram_bot_token: "SIDECAR_TELEGRAM_BOT_TOKEN",
 } as const;
 
 function requireAdmin(staff: Staff): void {
@@ -419,7 +442,8 @@ const secretsGet: Handler = async ({ deps, staff }) => {
   requireAdmin(staff);
   if (!deps.secrets) throw new HttpError("not_configured", "This server takes secrets from the dashboard only");
   const basicId = deps.line.basicId ? await deps.line.basicId().catch(() => null) : null;
-  return ok({ secrets: await deps.secrets.status(), missing: deps.missing ?? [], oa_basic_id: basicId });
+  const bot = deps.telegram ? await deps.telegram.username().catch(() => null) : null;
+  return ok({ secrets: await deps.secrets.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot });
 };
 
 // Checks each value before anything is stored, so a paste into the wrong box is
@@ -447,6 +471,12 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
   if (key && !(await store.checkAnthropicKey(key))) {
     throw badRequest("Anthropic ไม่รับ Claude API key นี้ (key ผิด ถูกลบ หรือคัดลอกมาไม่ครบ) สร้าง key ใหม่แล้ววางอีกครั้ง");
   }
+  let bot: string | null = null;
+  const botToken = values.SIDECAR_TELEGRAM_BOT_TOKEN;
+  if (botToken) {
+    bot = await store.checkTelegramToken(botToken);
+    if (!bot) throw badRequest("Telegram ไม่รับ bot token นี้ (BotFather → /mybots → เลือกบอท → API Token)");
+  }
   let basicId: string | null = null;
   const token = values.SIDECAR_LINE_CHANNEL_ACCESS_TOKEN;
   if (token) {
@@ -456,7 +486,7 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
   await store.save(values);
   // Chats that arrived while the key was missing or wrong get their card now.
   if (key) deps.defer(analyseLeadsWithoutCard(deps));
-  return ok({ saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId });
+  return ok({ saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot });
 };
 
 async function adminCreateStaff(req: Request, deps: Deps): Promise<Response> {
@@ -481,6 +511,8 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/staff\/notify-code$/, notifyCode],
   ["POST", /^\/api\/staff\/notify-test$/, notifyTest],
   ["DELETE", /^\/api\/staff\/notify$/, notifyOff],
+  ["POST", /^\/api\/staff\/telegram-code$/, telegramCode],
+  ["DELETE", /^\/api\/staff\/telegram$/, telegramOff],
   ["GET", /^\/api\/admin\/secrets$/, secretsGet],
   ["PUT", /^\/api\/admin\/secrets$/, secretsPut],
   ["GET", /^\/api\/leads$/, leadsList],

@@ -71,6 +71,14 @@ window.SIDECAR_CONFIG = {
   var presetUrl = String(CFG.SIDECAR_API_URL || '').trim();
   var liffId = String(CFG.STAFF_LIFF_ID || '').trim();
 
+  // A sign-in link from the Telegram bot carries the staff token in the fragment
+  // (#token=…), which never reaches a server. Keep it and drop it from the address.
+  var linkToken = (location.hash.match(/(?:^#|&)token=([A-Za-z0-9_-]{20,200})/) || [])[1];
+  if (linkToken) {
+    await store.set({ sidecarToken: linkToken });
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+
   var saved = await store.get(['sidecarApiUrl', 'sidecarToken', 'sidecarLineLinked']);
   var api = SidecarUI.createApi({ baseUrl: presetUrl || saved.sidecarApiUrl || '', token: saved.sidecarToken || '' });
   var lineReady = false;

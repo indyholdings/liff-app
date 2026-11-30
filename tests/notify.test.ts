@@ -13,6 +13,8 @@ beforeEach(async () => { await resetDb(pg); });
 
 // Asks for a code as the signed-in staff member and sends it from `lineUserId`.
 async function link(h: Harness, lineUserId: string, token = STAFF_TOKEN): Promise<string> {
+  // LINE alerts are opt-in (they use the OA's message quota); these tests are about them.
+  await h.pg.query(`insert into sidecar.settings (key, value) values ('line_alerts', 'on') on conflict (key) do nothing`);
   const res = await h.api("POST", "/api/staff/notify-code", {}, { Authorization: `Bearer ${token}` });
   assert.equal(res.status, 200);
   await h.webhook([h.textEvent(lineUserId, res.body.message)]);

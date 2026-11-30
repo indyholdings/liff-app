@@ -15,11 +15,13 @@ function withStore(h: Harness) {
   const stored: Record<string, string> = {};
   const names = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY"];
   h.deps.missing = [...names];
+  const all = [...names, "SIDECAR_TELEGRAM_BOT_TOKEN"];
   h.deps.secrets = {
-    status: async () => Object.fromEntries(names.map((n) => [n, !!stored[n]])),
+    status: async () => Object.fromEntries(all.map((n) => [n, !!stored[n]])),
     save: async (values) => { Object.assign(stored, values); h.deps.missing = names.filter((n) => !stored[n]); },
     checkLineToken: async (token) => (token === "good-token" ? "@shoptest" : null),
     checkAnthropicKey: async (key) => key !== "sk-ant-revoked",
+    checkTelegramToken: async (token) => (token === "123:good" ? "gltools_bot" : null),
   };
   return stored;
 }
@@ -35,7 +37,11 @@ describe("admin secrets", () => {
     assert.deepEqual(res.body.missing, ["ANTHROPIC_API_KEY"]);
     assert.equal(stored.SIDECAR_LINE_CHANNEL_SECRET, SECRET, "trimmed");
     const get = await h.api("GET", "/api/admin/secrets");
-    assert.deepEqual(get.body.secrets, { SIDECAR_LINE_CHANNEL_SECRET: true, SIDECAR_LINE_CHANNEL_ACCESS_TOKEN: true, ANTHROPIC_API_KEY: false });
+    assert.deepEqual(get.body.secrets, {
+      SIDECAR_LINE_CHANNEL_SECRET: true, SIDECAR_LINE_CHANNEL_ACCESS_TOKEN: true, ANTHROPIC_API_KEY: false, SIDECAR_TELEGRAM_BOT_TOKEN: false,
+    });
+    const tg = await h.api("PUT", "/api/admin/secrets", { telegram_bot_token: "123:good" });
+    assert.equal(tg.body.telegram_bot, "gltools_bot");
     assert.ok(!JSON.stringify(get.body).includes(SECRET), "values are never returned");
   });
 
@@ -48,6 +54,7 @@ describe("admin secrets", () => {
       { anthropic_api_key: "sk-proj-abc" },
       { line_channel_access_token: "bad-token" },
       { anthropic_api_key: "sk-ant-revoked" },
+      { telegram_bot_token: "123:bad" },
       { line_channel_secret: "abc def" },
       {},
     ]) {

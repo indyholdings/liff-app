@@ -294,3 +294,23 @@ Recipients: the lead's assignee when they have alerts on, otherwise everyone who
 the staff web app with `?lead=<id>`, which opens that lead: the URL comes from the `SIDECAR_APP_URL` secret or
 the `app_url` row in `sidecar.settings`. Alerts use the Messaging API push call, so each one counts toward the
 OA's monthly message quota, once per person alerted. A failed push is logged and never blocks the webhook.
+
+## Telegram bot (v0.4)
+
+Staff alerts go to each person's private chat with the shop's Telegram bot: free, no LINE quota. LINE push
+alerts are sent only when the `line_alerts` row in `sidecar.settings` is `on`, and only to staff without
+Telegram. The bot token is entered by an admin in Settings → เชื่อมระบบ (`telegram_bot_token`), checked with
+`getMe`, kept in Vault as `SIDECAR_TELEGRAM_BOT_TOKEN`; saving it points the bot's webhook at
+`POST /telegram` with a secret token derived from the bot token.
+
+| Message to the bot | Who | Does |
+|---|---|---|
+| `/start lnk_<code>` | from Settings → "เชื่อม Telegram" (`POST /api/staff/telegram-code`, 15 min, once) | links this chat to that staff member |
+| `/start inv_<code>` | an invitee | creates the staff member (agent), links the chat, sends an app link that signs them in |
+| `/invite <name>` | admin | a one-time invite link, 48 hours |
+| `/login` | linked staff | a new app link; the old token stops working |
+| `/team`, `/remove <name>` | admin | lists the team; turns a staff member off (not yourself) |
+
+App links are `<app_url>#token=<staff token>`: the fragment never reaches a server, and staff.html stores the
+token and removes it from the address bar. `GET /api/me` adds `telegram_linked`; `DELETE /api/staff/telegram`
+unlinks; `POST /api/staff/notify-test` uses Telegram when linked.

@@ -7,6 +7,7 @@
 //   ANTHROPIC_API_KEY                                                Claude API
 // Optional:
 //   SIDECAR_ADMIN_KEY             any long random string; mints staff tokens with POST /api/admin/staff
+//   SIDECAR_TELEGRAM_BOT_TOKEN    the shop's Telegram bot (BotFather): staff alerts and invites, no LINE quota
 //   SIDECAR_PROFILE               "retail" (default) or "real_estate": stage names, card fields, prompts
 //   SIDECAR_LIFF_CHANNEL_ID       LINE Login channel id, lets staff sign in from the LIFF page
 //   SIDECAR_MODEL                 defaults to the profile's model (retail claude-opus-5-5, real_estate claude-haiku-5-5)
@@ -29,6 +30,7 @@ import { handle } from "./src/router.ts";
 import { BrainError, createBrain } from "./src/brain.ts";
 import { defaultModel } from "./src/profiles.ts";
 import type { Brain, Deps } from "./src/types.ts";
+import { sha256Hex } from "./src/util.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
@@ -174,7 +176,9 @@ const forward: Deps["forward"] = relayTo
 
 // ---- secrets entered in the app, kept in Supabase Vault ----
 
-const VAULT_NAMES = REQUIRED; // the vault secret is named like the dashboard secret
+const TELEGRAM_TOKEN = "SIDECAR_TELEGRAM_BOT_TOKEN";
+const VAULT_NAMES = [...REQUIRED, TELEGRAM_TOKEN]; // the vault secret is named like the dashboard secret
+let telegramToken = "";
 let vaultValues: Record<string, string> = {};
 let vaultReadAt = 0;
 let brainKey = "";
@@ -182,7 +186,8 @@ let brainKey = "";
 async function readVault(): Promise<Record<string, string>> {
   const { rows } = await db.query(
     `select name, decrypted_secret from vault.decrypted_secrets
-      where name in ('SIDECAR_LINE_CHANNEL_SECRET', 'SIDECAR_LINE_CHANNEL_ACCESS_TOKEN', 'ANTHROPIC_API_KEY')`,
+      where name in ('SIDECAR_LINE_CHANNEL_SECRET', 'SIDECAR_LINE_CHANNEL_ACCESS_TOKEN', 'ANTHROPIC_API_KEY',
+                     'SIDECAR_TELEGRAM_BOT_TOKEN')`,
   );
   return Object.fromEntries(rows.map((r: { name: string; decrypted_secret: string }) => [r.name, r.decrypted_secret ?? ""]));
 }
@@ -209,7 +214,68 @@ async function refreshSecrets(force = false): Promise<void> {
     brainKey = key;
     deps.brain = makeBrain(key);
   }
+  const tg = value(TELEGRAM_TOKEN);
+  if (tg !== telegramToken) {
+    telegramToken = tg;
+    deps.telegram = tg ? makeTelegram(tg) : undefined;
+  }
   deps.missing = REQUIRED.filter((name) => !value(name));
+}
+
+// ---- Telegram bot ----
+
+function telegramApi(token: string, method: string, body?: unknown): Promise<Response> {
+  return fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+    signal: AbortSignal.timeout(10_000),
+  });
+}
+
+async function telegramUsername(token: string): Promise<string | null> {
+  const res = await telegramApi(token, "getMe");
+  if (!res.ok) return null;
+  const body = await res.json();
+  return typeof body?.result?.username === "string" ? body.result.username : null;
+}
+
+// Derived from the bot token, so nothing else has to be stored.
+const telegramSecret = async (token: string) => (await sha256Hex("sidecar-telegram:" + token)).slice(0, 48);
+
+function makeTelegram(token: string): NonNullable<Deps["telegram"]> {
+  let username: string | null | undefined;
+  return {
+    async send(chatId, text, button) {
+      const res = await telegramApi(token, "sendMessage", {
+        chat_id: chatId, text, disable_web_page_preview: true,
+        ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
+      });
+      if (!res.ok) throw new Error(`Telegram sendMessage: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    },
+    async username() {
+      if (username === undefined || username === null) username = await telegramUsername(token);
+      return username;
+    },
+    webhookSecret: () => telegramSecret(token),
+  };
+}
+
+// Points the bot's webhook at this function. Called when an admin saves the token.
+async function connectTelegram(token: string): Promise<void> {
+  const url = `${env("SUPABASE_URL")}/functions/v1/sidecar/telegram`;
+  const res = await telegramApi(token, "setWebhook", {
+    url, secret_token: await telegramSecret(token), allowed_updates: ["message"], drop_pending_updates: true,
+  });
+  if (!res.ok) throw new Error(`Telegram setWebhook: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  await telegramApi(token, "setMyCommands", {
+    commands: [
+      { command: "login", description: "รับลิงก์เข้าแอปใหม่" },
+      { command: "invite", description: "เชิญพนักงาน (แอดมิน): /invite ชื่อ" },
+      { command: "team", description: "ดูทีม (แอดมิน)" },
+      { command: "remove", description: "ปิดบัญชีพนักงาน (แอดมิน): /remove ชื่อ" },
+    ],
+  }).catch(() => {});
 }
 
 const secrets: Deps["secrets"] = {
@@ -224,7 +290,9 @@ const secrets: Deps["secrets"] = {
       else await db.query(`select vault.create_secret($1, $2, 'Sidecar: entered in the app')`, [secret, name]);
     }
     await refreshSecrets(true);
+    if (values[TELEGRAM_TOKEN]) await connectTelegram(values[TELEGRAM_TOKEN]);
   },
+  checkTelegramToken: (token) => telegramUsername(token).catch(() => null),
   async checkAnthropicKey(key) {
     try {
       const res = await fetch("https://api.anthropic.com/v1/models?limit=1", {

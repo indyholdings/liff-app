@@ -39,7 +39,7 @@ async function many<T>(db: Db, sql: string, params: unknown[] = []): Promise<T[]
 
 // ---- staff ----
 
-const ME_COLS = `id, name, role, notify_user_id is not null as notify_linked`;
+const ME_COLS = `id, name, role, notify_user_id is not null as notify_linked, telegram_chat_id is not null as telegram_linked`;
 
 export function staffByTokenHash(db: Db, hash: string) {
   return one<Staff>(db, `select ${ME_COLS} from sidecar.staff where token_hash = $1 and active`, [hash]);
@@ -549,6 +549,12 @@ export async function clearNotify(db: Db, staffId: number): Promise<void> {
   );
 }
 
+export function staffByTokenHashOrId(db: Db, staffId: number) {
+  return one<{ telegram_chat_id: string | null; notify_user_id: string | null }>(
+    db, `select telegram_chat_id, notify_user_id from sidecar.staff where id = $1 and active`, [staffId],
+  );
+}
+
 export async function staffNotifyId(db: Db, staffId: number): Promise<string | null> {
   const row = await one<{ notify_user_id: string | null }>(
     db, `select notify_user_id from sidecar.staff where id = $1 and active`, [staffId],
@@ -556,17 +562,107 @@ export async function staffNotifyId(db: Db, staffId: number): Promise<string | n
   return row?.notify_user_id ?? null;
 }
 
+export interface Recipient { telegram: string | null; line: string | null; }
+
 // Who hears about a lead: its assignee when they have alerts on, otherwise
-// everyone who does.
-export async function notifyRecipients(db: Db, assigneeId: number | null): Promise<string[]> {
-  if (assigneeId) {
-    const own = await staffNotifyId(db, assigneeId);
-    if (own) return [own];
-  }
-  const rows = await many<{ notify_user_id: string }>(
-    db, `select notify_user_id from sidecar.staff where active and notify_user_id is not null order by id`,
+// everyone who does. LINE counts only when `line` is true (LINE alerts use the
+// OA's message quota, so they are off unless the shop turns them on).
+export async function notifyRecipients(db: Db, assigneeId: number | null, line: boolean): Promise<Recipient[]> {
+  const rows = await many<{ id: number; telegram_chat_id: string | null; notify_user_id: string | null }>(
+    db,
+    `select id, telegram_chat_id, notify_user_id from sidecar.staff
+      where active and (telegram_chat_id is not null or ($1::boolean and notify_user_id is not null))
+      order by id`,
+    [line],
   );
-  return rows.map((r) => r.notify_user_id);
+  const to = (r: typeof rows[number]): Recipient => ({
+    telegram: r.telegram_chat_id, line: r.telegram_chat_id ? null : (line ? r.notify_user_id : null),
+  });
+  const own = assigneeId ? rows.find((r) => r.id === assigneeId) : undefined;
+  return (own ? [own] : rows).map(to);
+}
+
+// ---- Telegram ----
+
+export async function setTelegramCode(db: Db, staffId: number, code: string, expiresAt: Date): Promise<void> {
+  await db.query(
+    `update sidecar.staff set telegram_code = $2, telegram_code_expires_at = $3::timestamptz where id = $1`,
+    [staffId, code, expiresAt.toISOString()],
+  );
+}
+
+export async function linkTelegram(db: Db, staffId: number, chatId: string): Promise<void> {
+  await db.query(`update sidecar.staff set telegram_chat_id = null where telegram_chat_id = $1 and id <> $2`, [chatId, staffId]);
+  await db.query(
+    `update sidecar.staff set telegram_chat_id = $2, telegram_code = null, telegram_code_expires_at = null where id = $1`,
+    [staffId, chatId],
+  );
+}
+
+export async function consumeTelegramCode(db: Db, code: string, chatId: string, now: Date): Promise<Staff | null> {
+  const staff = await one<Staff>(
+    db,
+    `select id, name, role from sidecar.staff
+      where telegram_code = $1 and telegram_code_expires_at > $2::timestamptz and active`,
+    [code, now.toISOString()],
+  );
+  if (staff) await linkTelegram(db, staff.id, chatId);
+  return staff;
+}
+
+export function staffByTelegram(db: Db, chatId: string) {
+  return one<Staff>(db, `select id, name, role from sidecar.staff where telegram_chat_id = $1 and active`, [chatId]);
+}
+
+export async function clearTelegram(db: Db, staffId: number): Promise<void> {
+  await db.query(
+    `update sidecar.staff set telegram_chat_id = null, telegram_code = null, telegram_code_expires_at = null where id = $1`,
+    [staffId],
+  );
+}
+
+export async function createInvite(db: Db, code: string, name: string, role: string, createdBy: number, expiresAt: Date): Promise<void> {
+  await db.query(
+    `insert into sidecar.invites (code, name, role, created_by, expires_at) values ($1, $2, $3, $4, $5::timestamptz)`,
+    [code, name, role, createdBy, expiresAt.toISOString()],
+  );
+}
+
+// Marks an unused, unexpired invite used and returns it. Works once.
+export function takeInvite(db: Db, code: string, now: Date) {
+  return one<{ code: string; name: string; role: string }>(
+    db,
+    `update sidecar.invites set used_at = $2::timestamptz
+      where code = $1 and used_at is null and expires_at > $2::timestamptz
+      returning code, name, role`,
+    [code, now.toISOString()],
+  );
+}
+
+export async function markInviteStaff(db: Db, code: string, staffId: number): Promise<void> {
+  await db.query(`update sidecar.invites set staff_id = $2 where code = $1`, [code, staffId]);
+}
+
+export async function setTokenHash(db: Db, staffId: number, hash: string): Promise<void> {
+  await db.query(`update sidecar.staff set token_hash = $2 where id = $1`, [staffId, hash]);
+}
+
+export function listTeam(db: Db) {
+  return many<{ id: number; name: string; role: string; telegram: boolean }>(
+    db,
+    `select id, name, role, telegram_chat_id is not null as telegram from sidecar.staff where active order by id`,
+  );
+}
+
+// Turns a staff member off by exact name (never the caller). Their token stops working.
+export function deactivateStaffByName(db: Db, name: string, exceptId: number) {
+  return one<{ id: number; name: string }>(
+    db,
+    `update sidecar.staff set active = false, telegram_chat_id = null, notify_user_id = null
+      where id = (select id from sidecar.staff where active and lower(name) = lower($1) and id <> $2 order by id limit 1)
+      returning id, name`,
+    [name, exceptId],
+  );
 }
 
 // True the first time a key is seen.
