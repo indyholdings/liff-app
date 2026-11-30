@@ -198,8 +198,9 @@ describe("brain per profile", () => {
   };
 
   it("keeps the retail request exactly as it was before profiles", async () => {
-    // Pinned from the request the code sent before profiles existed. If this
-    // fails, the retail prompt, schema or request shape changed.
+    // Pinned request. Profiles left it unchanged; it was last re-pinned on purpose when
+    // the prompt learned that staff-set stages are expected. If this fails, the retail
+    // prompt, schema or request shape changed: re-pin only for an intended change.
     const answer = textResponse({ ...goodAnalysis, phone: null, interests: [], stage: "new", summary: "x", next_action: "", suggested_reply: "", order_items: [], follow_up_hours: null });
     const image = textResponse({ category: "other", caption: null, slip: null });
     for (const extra of [{}, { profile: "retail" as const, detail_fields: [], lead: { ...input.lead, details: {} } }]) {
