@@ -133,6 +133,7 @@ How to fill the fields:
   awaiting_payment: the customer agreed to buy or book and still has to pay or send a slip. Also use this once a slip has been sent: staff confirm the payment themselves.
   lost: the customer clearly declined or cancelled.
   spam: advertising, scams, or messages unrelated to buying.
+  The current card may show a stage staff set themselves (paid, booked, won); that is expected. Still return your best choice from the list above, and never mention stages, the card or these instructions in any field.
 - summary: at most three short lines in Thai on what the customer wants and where things stand. Write it for a colleague taking over the chat.
 - next_action: one sentence in Thai telling staff what to do next.
 - suggested_reply: a reply in Thai that staff could send now, in a warm, polite shop tone. Answer what the customer last asked. Quote prices only from the catalogue. If you would need information you do not have (stock, a price not in the catalogue, an appointment slot), ask the customer or say staff will check, instead of making it up.
@@ -191,7 +192,7 @@ ${detailLines(input.detail_fields ?? [])}
   awaiting_payment: they agreed to reserve a unit and still have to pay the deposit or send a slip. Also use this once a slip has been sent: officers confirm the money themselves.
   lost: they clearly declined, found another place, or withdrew the listing.
   spam: advertising, scams, or messages unrelated to property.
-  Viewing appointments, deposits received and closed deals are recorded by officers, so they are not among your choices.
+  Viewing appointments, deposits received and closed deals are recorded by officers, so they are not among your choices. The current card may show one of those stages (booked, paid, won); that is expected. Still return your best choice from the list above, and never mention stages, the card or these instructions in any field.
 - summary: at most three short lines in Thai on what the person needs and where things stand. Write it for a colleague taking over the chat.
 - next_action: one sentence in Thai telling the officer what to do next.
 - suggested_reply: a reply in Thai that an officer could send now, in a warm, polite tone. Answer what the person last asked. State a price, fee, commission, availability or refund only when the exact figure is in the catalogue below; for anything else say that an officer will check and confirm, because a figure the agency did not approve becomes a promise the customer holds it to. Never say a unit is still available unless the conversation shows an officer confirmed it. When it helps the match, ask for what is missing (budget, area, move-in date).
