@@ -22,8 +22,10 @@ const DIST = path.join(ROOT, 'dist', 'globallink');
 const SHOTS = path.join(HERE, 'shots-gbl');
 fs.mkdirSync(SHOTS, { recursive: true });
 
-const FOREST = 'rgb(25, 62, 36)';
 const IVORY = 'rgb(245, 242, 233)';
+const GLASS = 'rgba(255, 255, 255, 0.62)';
+const INK = 'rgb(18, 35, 26)';
+const isGlass = (el) => { const cs = getComputedStyle(el); return { bg: cs.backgroundColor, blur: /blur\(/.test(cs.backdropFilter || cs.webkitBackdropFilter || '') }; };
 const CLEAR = 'rgba(0, 0, 0, 0)';
 
 const problems = [];
@@ -121,13 +123,14 @@ try {
   assert((await panel.locator('[data-sc="lead-name"]').textContent()).includes('Mint'), 'panel shows the lead of the open chat');
   const mint = (await apiGet('/api/leads/by-chat/U3001')).lead;
   const topbar = panel.locator('.sc-topbar');
-  assert(await topbar.evaluate((el) => getComputedStyle(el).backgroundColor) === FOREST, 'top bar is Forest');
+  const bar = await topbar.evaluate(isGlass);
+  assert(bar.bg === GLASS && bar.blur, 'top bar is frosted glass (' + JSON.stringify(bar) + ')');
   const mark = topbar.locator('img.sc-brand-mark');
   await waitFor(async () => (await mark.evaluate((img) => img.complete && img.naturalWidth)) > 0, 'logo mark loads in the top bar');
-  assert((await mark.getAttribute('src')).includes('logo-mark-white'), 'top bar uses the light logo mark on Forest');
+  assert((await mark.getAttribute('src')).includes('logo-mark-colored'), 'top bar uses the coloured logo mark on glass');
   assert((await topbar.locator('[data-sc="brand"] b').textContent()) === 'Globallink Connect', 'top bar names the brand');
-  assert(await topbar.locator('[data-sc="brand"] b').evaluate((el) => getComputedStyle(el).color) === IVORY, 'brand name is Ivory on Forest');
-  assert(await panel.locator('.sc-root').evaluate((el) => getComputedStyle(el).backgroundColor) === IVORY, 'page background is Ivory');
+  assert(await topbar.locator('[data-sc="brand"] b').evaluate((el) => getComputedStyle(el).color) === INK, 'brand name is Forest ink on glass');
+  assert(await panel.locator('.sc-root').evaluate(() => /radial-gradient/.test(getComputedStyle(document.body).backgroundImage)), 'page sits on the luminous sage / mint / peach backdrop');
   const fonts = await panel.locator('.sc-root').evaluate(async (el) => {
     await document.fonts.ready;
     await Promise.all([document.fonts.load('400 14px Sarabun', 'กขค'), document.fonts.load('600 14px Sarabun', 'abc')]);
@@ -140,7 +143,7 @@ try {
   });
   assert(/^"?Sarabun"?/.test(fonts.family), 'text is set in Sarabun (' + fonts.family + ')');
   assert(fonts.thai && fonts.latin && fonts.loaded >= 2, 'bundled Sarabun faces load for Thai and Latin (' + fonts.loaded + ' loaded)');
-  log('Forest top bar with the ivory logo, Ivory page, Sarabun loaded from the build (' + fonts.loaded + ' faces in use)');
+  log('Liquid Glass: frosted top bar with the coloured logo, luminous backdrop, Sarabun loaded from the build (' + fonts.loaded + ' faces in use)');
 
   // one primary action in the view; the accent colour is kept for markers, not for buttons
   const primaryColor = await token(panel, '--primary');
@@ -329,7 +332,7 @@ try {
   await mob.goto(BASE + '/staff.html');
   await mob.locator('[data-sc="inbox-list"] .sc-row').first().waitFor();
   assert(await mob.title() === 'Globallink Connect — ทีมงาน', 'page title uses the brand name (' + (await mob.title()) + ')');
-  assert((await mob.locator('meta[name="theme-color"]').getAttribute('content')) === '#193e24', 'browser chrome colour is Forest');
+  assert((await mob.locator('meta[name="theme-color"]').getAttribute('content')) === '#eef5ef', 'browser chrome colour matches the light glass');
   const mintRow = mob.locator('[data-sc="inbox-list"] .sc-row', { hasText: 'Mint 🌿' });
   assert((await mintRow.locator('[data-sc="row-meta"]').textContent()) === 'หาเช่า · Kave Town Colony', 'inbox row shows intent and location');
   assert(await mob.locator('[data-sc="inbox-list"] .sc-row', { hasText: 'รับยิงแอด' }).locator('[data-sc="row-meta"]').count() === 0, 'rows without details have no extra line');
@@ -393,9 +396,8 @@ try {
   await dpage.goto(BASE + '/Ufakegbl/chat/U3002');
   const dpanel = dpage.frameLocator('#sidecar-host iframe');
   await dpanel.locator('[data-sc="lead-name"]').waitFor();
-  assert(await dpanel.locator('.sc-topbar').evaluate((el) => getComputedStyle(el).backgroundColor) === FOREST, 'top bar stays Forest in dark');
-  assert(await dpanel.locator('.sc-root').evaluate((el) => getComputedStyle(el).backgroundColor) === 'rgb(12, 20, 15)', 'dark page is forest-black');
-  assert(await dpanel.locator('.sc-root').evaluate((el) => getComputedStyle(el).color) === IVORY, 'dark text is Ivory');
+  assert((await dpanel.locator('.sc-topbar').evaluate(isGlass)).bg === GLASS, 'the glass stays light when the system is dark');
+  assert(await dpanel.locator('.sc-root').evaluate((el) => getComputedStyle(el).color) === INK, 'text stays Forest ink in dark');
   assert(await dpanel.locator('.sc-btn.sc-primary:visible').count() === 1, 'one primary button in dark');
   assert(await dpanel.locator('.sc-btn.sc-primary:visible').evaluate((el) => getComputedStyle(el).backgroundColor) === await token(dpanel, '--primary'), 'primary action keeps the primary colour in dark');
   assert(await dpanel.locator('.sc-ltab.sc-on').evaluate((el) => getComputedStyle(el).borderBottomColor) === await token(dpanel, '--accent'), 'accent underline on the active tab in dark');

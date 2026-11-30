@@ -26,7 +26,7 @@
   .sc-root {
     --p-sky: rgba(108, 168, 240, 0.22);       --p-sky-ink: #a9cdf7;
     --p-lavender: rgba(150, 132, 245, 0.24);  --p-lavender-ink: #c6bbfb;
-    --p-butter: rgba(226, 184, 62, 0.2);      --p-butter-ink: #ecd286;
+    --p-butter: rgba(226, 184, 62, 0.2);      --p-butter-ink: #f5e2a6;
     --p-mint: rgba(86, 196, 140, 0.2);        --p-mint-ink: #9fe0bd;
     --p-peach: rgba(240, 132, 92, 0.22);      --p-peach-ink: #f7b79e;
     --p-sage: rgba(150, 190, 150, 0.2);       --p-sage-ink: #c5dcc3;
@@ -321,3 +321,127 @@
   .sc-prop { grid-template-columns: minmax(0, 34%) minmax(0, 1fr) minmax(36px, auto); }
   .sc-topbar .sc-iconbtn { width: 36px; height: 36px; }
 }
+
+/* ================================================================== Globallink: Liquid Glass
+ * Frosted, translucent surfaces over a soft, luminous backdrop in the brand's own colours
+ * (sage, mint, ivory, a touch of coral). Forest stays as the ink, not as a dark bar. The look
+ * is light in both colour schemes: these rules come last, so they also win over the dark ones
+ * above. Every text colour here is checked by `npm run test:contrast` (WCAG AA).
+ */
+html[data-theme="globallink"],
+html[data-theme="globallink"] body {
+  background:
+    radial-gradient(60% 45% at 0% 0%, rgba(167, 226, 196, 0.75) 0%, transparent 70%),
+    radial-gradient(50% 40% at 100% 18%, rgba(255, 214, 196, 0.7) 0%, transparent 70%),
+    radial-gradient(70% 50% at 70% 100%, rgba(196, 224, 236, 0.7) 0%, transparent 70%),
+    #f4f3ec;
+  background-attachment: fixed;
+  color-scheme: light;
+}
+[data-theme="globallink"] .sc-root {
+  color-scheme: light;
+  --bg: transparent;
+  --surface: rgba(255, 255, 255, 0.66);
+  --soft: rgba(236, 244, 238, 0.78);
+  --soft-2: rgba(214, 232, 220, 0.9);
+  --line: rgba(25, 62, 36, 0.1);
+  --ink: #12231a;
+  --muted: #3f5044;
+  --faint: #556558;
+  --primary: #1b7663;
+  --primary-hover: #17695a;
+  --primary-ink: #ffffff;
+  --primary-grad: linear-gradient(135deg, #22846b 0%, #186f63 100%);
+  --primary-glow: rgba(27, 118, 99, 0.35);
+  --accent: #d0572f;
+  --tint: rgba(232, 244, 236, 0.85);
+  --bubble: rgba(255, 255, 255, 0.85);
+  --avatar-bg: rgba(214, 238, 224, 0.95);
+  --avatar-ink: #1a5a3d;
+  --due: #c4532d;
+  --due-ink: #ffffff;
+  --header-bg: rgba(255, 255, 255, 0.62);
+  --header-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.18));
+  --header-ink: #12231a;
+  --header-muted: #2f4236;
+  --header-hover: rgba(25, 62, 36, 0.08);
+  --header-chip: rgba(255, 255, 255, 0.7);
+  --header-line: rgba(255, 255, 255, 0.8);
+  --topbar-logo: light;
+  --chrome-color: #eef5ef;
+  --agent-grad: linear-gradient(135deg, rgba(120, 205, 160, 0.9) 0%, rgba(190, 228, 210, 0.9) 45%, rgba(246, 176, 150, 0.9) 100%);
+  --agent-surface: rgba(255, 255, 255, 0.72);
+  --pipe-grad: linear-gradient(90deg, #6cc49a, #1b7663);
+  --grid-dot: transparent;
+  --frost: rgba(255, 255, 255, 0.55);
+  --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 8px 28px -14px rgba(20, 60, 40, 0.28);
+  --ok: #1f7a4d;
+  --danger: #b3412b;
+  --danger-soft: rgba(250, 226, 220, 0.85);
+  --warn: #8a5a00;
+  --warn-soft: rgba(250, 238, 210, 0.85);
+  --p-sky: rgba(214, 233, 250, 0.9);      --p-sky-ink: #1f4e86;
+  --p-lavender: rgba(232, 227, 250, 0.9); --p-lavender-ink: #4b3c99;
+  --p-butter: rgba(251, 240, 204, 0.92);  --p-butter-ink: #6e5108;
+  --p-mint: rgba(214, 242, 226, 0.92);    --p-mint-ink: #1a5537;
+  --p-peach: rgba(252, 225, 214, 0.92);   --p-peach-ink: #933b1c;
+  --p-sage: rgba(222, 234, 220, 0.92);    --p-sage-ink: #193e24;
+  --p-rose: rgba(250, 223, 227, 0.92);    --p-rose-ink: #932c42;
+  --p-sand: rgba(239, 233, 220, 0.92);    --p-sand-ink: #574e37;
+  background: transparent;
+}
+
+/* Glass: a translucent fill, a blur of what is behind, a bright rim and a soft shadow. */
+[data-theme="globallink"] .sc-topbar,
+[data-theme="globallink"] .sc-card,
+[data-theme="globallink"] .sc-ident,
+[data-theme="globallink"] .sc-ltabs,
+[data-theme="globallink"] .sc-inbox-tools,
+[data-theme="globallink"] .sc-backbar {
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
+}
+[data-theme="globallink"] .sc-topbar {
+  background-color: var(--header-bg);
+  border-bottom: 1px solid var(--header-line);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 10px 30px -18px rgba(20, 60, 40, 0.35);
+}
+[data-theme="globallink"] .sc-topbar .sc-iconbtn {
+  background: var(--header-chip);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9) inset, 0 2px 8px -4px rgba(20, 60, 40, 0.3);
+  color: var(--header-ink);
+}
+[data-theme="globallink"] .sc-brand span {
+  background: var(--header-chip);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9) inset;
+  color: var(--header-muted);
+}
+[data-theme="globallink"] .sc-card {
+  border: 1px solid rgba(255, 255, 255, 0.85);
+}
+[data-theme="globallink"] .sc-agent {
+  border: 1px solid transparent;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 14px 36px -18px rgba(27, 118, 99, 0.4);
+}
+[data-theme="globallink"] .sc-main { background-image: none; }
+[data-theme="globallink"] .sc-row:hover,
+[data-theme="globallink"] .sc-row:active { background: rgba(255, 255, 255, 0.55); }
+[data-theme="globallink"] .sc-input,
+[data-theme="globallink"] .sc-pinput {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9) inset;
+}
+/* Buttons: tinted glass with a highlight across the top. */
+[data-theme="globallink"] .sc-btn.sc-primary {
+  background-color: var(--primary);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%), var(--primary-grad);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45) inset, 0 8px 20px -10px var(--primary-glow);
+}
+[data-theme="globallink"] .sc-btn:not(.sc-primary):not(.sc-ghost) {
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.95) inset, 0 2px 8px -5px rgba(20, 60, 40, 0.35);
+}
+[data-theme="globallink"] .sc-bubble { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.95) inset, 0 4px 14px -10px rgba(20, 60, 40, 0.35); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-theme="globallink"] .sc-root { --surface: #ffffff; --header-bg: #ffffff; --frost: #ffffff; }
+}
+[data-theme="globallink"] .sc-root a:not(.sc-btn) { color: var(--primary); }

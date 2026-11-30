@@ -26,11 +26,17 @@ function audit() {
     for (let e = el; e; e = e.parentElement) {
       const cs = getComputedStyle(e);
       if (cs.backgroundImage && cs.backgroundImage !== 'none' && /gradient/.test(cs.backgroundImage)) {
-        // A first layer that is one solid colour (linear-gradient(c, c) padding-box) is what sits behind the text.
-        const firstCols = [...cs.backgroundImage.matchAll(/rgba?\([^)]+\)/g)].slice(0, 2).map((m) => parse(m[0]));
-        const solid = firstCols.length === 2 && JSON.stringify(firstCols[0]) === JSON.stringify(firstCols[1]);
-        const cols = solid ? [firstCols[0]] : [...cs.backgroundImage.matchAll(/rgba?\([^)]+\)/g)].map((m) => parse(m[0]));
-        if (cols.length) { stack.push({ grad: cols }); break; }
+        // Gradient layers sit on the element's own background colour (or white): blend each
+        // stop onto it. Stops that are (nearly) transparent are glows and sheens, not the fill.
+        const own = parse(cs.backgroundColor);
+        const base = own && own.a >= 0.99 ? own : { r: 255, g: 255, b: 255, a: 1 };
+        let stops = [...cs.backgroundImage.matchAll(/rgba?\([^)]+\)/g)].map((m) => parse(m[0])).filter(Boolean);
+        // linear-gradient(c, c) padding-box, <border gradient>: only the solid first layer is behind the text.
+        const solid = stops.length >= 2 && JSON.stringify(stops[0]) === JSON.stringify(stops[1]);
+        stops = (solid ? [stops[0]] : stops).filter((c) => c.a > 0.3);
+        const cols = solid ? stops.map((c) => blend(c, base)) : [base, ...stops.map((c) => blend(c, base))];
+        stack.push({ grad: cols });
+        break;
       }
       const c = parse(cs.backgroundColor);
       if (c && c.a > 0) { stack.push(c); if (c.a >= 0.99) break; }

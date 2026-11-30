@@ -686,7 +686,7 @@ html[data-theme="globallink"] body { background: #f5f2e9; }
   color-scheme: light;
   font-family: "Sarabun", system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", "Thonburi", sans-serif;
 }
-[data-theme="globallink"] .sc-topbar .sc-iconbtn:focus-visible { outline-color: #f5f2e9; }
+[data-theme="globallink"] .sc-topbar .sc-iconbtn:focus-visible { outline-color: #1b7663; }
 [data-theme="globallink"] .sc-fchip.sc-on { background: var(--primary); color: var(--primary-ink); }
 [data-theme="globallink"] .sc-toast { background: #14251a; color: #f5f2e9; }
 [data-theme="globallink"] .sc-toast.sc-err { background: #a93226; color: #fff; }

@@ -47,7 +47,8 @@
 
   /**
    * The brand's logo as an element, or null when the brand has none.
-   * kind: "mark" | "landscape". on: "auto" follows the colour scheme, "dark" is for a dark surface.
+   * kind: "mark" | "landscape". on: "auto" follows the colour scheme, "dark" is for a dark surface,
+   * "light" for a light one whatever the scheme.
    */
   function brandLogo(kind, on, cls) {
     const set = kind === 'landscape' ? BRAND.landscape : BRAND.mark;
@@ -55,7 +56,7 @@
     const img = document.createElement('img');
     img.alt = BRAND.name;
     img.decoding = 'async';
-    if (on === 'dark' || set.dark === set.light) {
+    if (on === 'dark' || on === 'light' || set.dark === set.light) {
       img.src = on === 'dark' ? set.dark : set.light;
       img.className = cls || '';
       return img;
@@ -2479,10 +2480,11 @@
 
     // ---- top bar
     renderTopbar() {
-      // A theme whose top bar is dark asks for the light logo whatever the colour scheme.
-      const onDark = getComputedStyle(this.root).getPropertyValue('--topbar-logo').trim() === 'dark';
+      // A theme can pin the top bar's logo: "dark" (light logo on a dark bar) or "light"
+      // (the coloured logo on a light bar), whatever the colour scheme.
+      const pinned = getComputedStyle(this.root).getPropertyValue('--topbar-logo').trim();
       const brand = h('div', { class: 'sc-brand', 'data-sc': 'brand' },
-        brandLogo('mark', onDark ? 'dark' : 'auto', 'sc-brand-mark'),
+        brandLogo('mark', pinned === 'dark' || pinned === 'light' ? pinned : 'auto', 'sc-brand-mark'),
         h('b', null, BRAND.name), h('span', null, this.me ? this.me.name : ''));
       const kids = [brand];
       if (this.me && !this.configOpen) {
