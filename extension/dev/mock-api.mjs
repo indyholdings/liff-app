@@ -668,6 +668,12 @@ export function createMockApp(opts = {}) {
       }
     }
 
+    // The admin connect form: a demo deployment that is already connected.
+    if (p === '/api/admin/secrets' && method === 'GET') {
+      if (me.role !== 'admin') throw new HttpError(403, 'forbidden', 'admin only');
+      return { ok: true, secrets: { SIDECAR_LINE_CHANNEL_SECRET: true, SIDECAR_LINE_CHANNEL_ACCESS_TOKEN: true, ANTHROPIC_API_KEY: true }, missing: [], oa_basic_id: '@demo' };
+    }
+
     throw notFound('no such route: ' + method + ' ' + p);
   }
 
