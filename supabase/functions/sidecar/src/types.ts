@@ -181,5 +181,13 @@ export interface Deps {
   forward?(rawBody: string, signature: string): Promise<void>;
   // Names of required secrets that are not set. Names only, never values.
   missing?: string[];
+  // Secrets an admin enters in the app instead of the Supabase dashboard (kept in
+  // Supabase Vault). A dashboard secret of the same name wins.
+  secrets?: {
+    status(): Promise<Record<string, boolean>>;
+    save(values: Record<string, string>): Promise<void>;
+    // The OA's basic id when LINE accepts this access token, null when it does not.
+    checkLineToken(token: string): Promise<string | null>;
+  };
   log?(message: string, detail?: unknown): void;
 }

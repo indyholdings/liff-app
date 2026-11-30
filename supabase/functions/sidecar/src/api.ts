@@ -402,6 +402,58 @@ const notifyTest: Handler = async ({ deps, staff }) => {
   return ok();
 };
 
+// ---- connecting the deployment (admin) ----
+
+// What an admin can enter in the app, by request field.
+const APP_SECRETS = {
+  line_channel_secret: "SIDECAR_LINE_CHANNEL_SECRET",
+  line_channel_access_token: "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN",
+  anthropic_api_key: "ANTHROPIC_API_KEY",
+} as const;
+
+function requireAdmin(staff: Staff): void {
+  if (staff.role !== "admin") throw new HttpError("forbidden", "Only an admin can do this");
+}
+
+const secretsGet: Handler = async ({ deps, staff }) => {
+  requireAdmin(staff);
+  if (!deps.secrets) throw new HttpError("not_configured", "This server takes secrets from the dashboard only");
+  const basicId = deps.line.basicId ? await deps.line.basicId().catch(() => null) : null;
+  return ok({ secrets: await deps.secrets.status(), missing: deps.missing ?? [], oa_basic_id: basicId });
+};
+
+// Checks each value before anything is stored, so a paste into the wrong box is
+// caught here rather than by failed webhooks later.
+const secretsPut: Handler = async ({ deps, staff, body }) => {
+  requireAdmin(staff);
+  const store = deps.secrets;
+  if (!store) throw new HttpError("not_configured", "This server takes secrets from the dashboard only");
+  const values: Record<string, string> = {};
+  for (const [field, name] of Object.entries(APP_SECRETS)) {
+    const raw = body[field];
+    if (raw === undefined || raw === null || raw === "") continue;
+    if (typeof raw !== "string") throw badRequest(`${field} must be text`);
+    const value = raw.trim();
+    if (value.length > 600 || /\s/.test(value)) throw badRequest(`ค่าใน ${field} ดูไม่ถูกต้อง: ต้องเป็นข้อความต่อกันไม่มีช่องว่าง`);
+    values[name] = value;
+  }
+  if (!Object.keys(values).length) throw badRequest("ยังไม่ได้วางค่าใด ๆ");
+  const secret = values.SIDECAR_LINE_CHANNEL_SECRET;
+  if (secret && !/^[0-9a-f]{32}$/i.test(secret)) {
+    throw badRequest("Channel secret ต้องเป็นตัวอักษรและตัวเลข 32 ตัว (Basic settings → Channel secret) ไม่ใช่ Channel ID หรือ access token");
+  }
+  const key = values.ANTHROPIC_API_KEY;
+  if (key && !key.startsWith("sk-ant-")) throw badRequest("Claude API key ต้องขึ้นต้นด้วย sk-ant-");
+  let basicId: string | null = null;
+  const token = values.SIDECAR_LINE_CHANNEL_ACCESS_TOKEN;
+  if (token) {
+    basicId = await store.checkLineToken(token);
+    if (!basicId) throw badRequest("LINE ไม่รับ Channel access token นี้ ลองกด Issue ใหม่ในแท็บ Messaging API แล้ววางอีกครั้ง");
+  }
+  await store.save(values);
+  return ok({ saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId });
+};
+
 async function adminCreateStaff(req: Request, deps: Deps): Promise<Response> {
   const key = req.headers.get("x-admin-key") ?? "";
   if (!deps.env.SIDECAR_ADMIN_KEY) throw new HttpError("not_configured", "SIDECAR_ADMIN_KEY is not set");
@@ -424,6 +476,8 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/staff\/notify-code$/, notifyCode],
   ["POST", /^\/api\/staff\/notify-test$/, notifyTest],
   ["DELETE", /^\/api\/staff\/notify$/, notifyOff],
+  ["GET", /^\/api\/admin\/secrets$/, secretsGet],
+  ["PUT", /^\/api\/admin\/secrets$/, secretsPut],
   ["GET", /^\/api\/leads$/, leadsList],
   ["GET", /^\/api\/leads\/by-chat\/([^/]+)$/, leadByChat],
   ["GET", /^\/api\/leads\/(\d+)$/, leadGet],

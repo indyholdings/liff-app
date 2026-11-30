@@ -2162,7 +2162,66 @@
           newName, newPrice, h('button', { type: 'submit', class: 'sc-btn sc-small', 'data-sc': 'prod-add' }, icon('plus'), 'เพิ่ม')),
         list);
 
-      fill(this.body, account, this.alertsSection(), shop, catalog);
+      fill(this.body, isAdmin ? this.connectSection() : null, account, this.alertsSection(), shop, catalog);
+    }
+
+    /** Admin: paste the LINE and Claude keys here instead of the Supabase dashboard. */
+    connectSection() {
+      const app = this.app;
+      const box = h('div', { 'data-sc': 'connect' }, h('div', { class: 'sc-skel sc-skel-block' }));
+      const FIELDS = [
+        { field: 'line_channel_secret', name: 'SIDECAR_LINE_CHANNEL_SECRET', label: 'LINE Channel secret',
+          hint: 'LINE Developers → channel ของ OA → Basic settings → Channel secret (32 ตัว)' },
+        { field: 'line_channel_access_token', name: 'SIDECAR_LINE_CHANNEL_ACCESS_TOKEN', label: 'LINE Channel access token',
+          hint: 'channel เดียวกัน → แท็บ Messaging API → ล่างสุด Channel access token → Issue' },
+        { field: 'anthropic_api_key', name: 'ANTHROPIC_API_KEY', label: 'Claude API key',
+          hint: 'console.anthropic.com → API keys → Create key (ขึ้นต้นด้วย sk-ant-)' },
+      ];
+      const LINKS = {
+        line_channel_secret: 'https://developers.line.biz/console/',
+        line_channel_access_token: 'https://developers.line.biz/console/',
+        anthropic_api_key: 'https://console.anthropic.com/settings/keys',
+      };
+      const draw = (r) => {
+        const set = r.secrets || {};
+        const done = FIELDS.every((f) => set[f.name]);
+        const inputs = {};
+        const rows = FIELDS.map((f) => {
+          inputs[f.field] = h('input', { class: 'sc-input', type: 'password', autocomplete: 'off', spellcheck: 'false',
+            placeholder: set[f.name] ? 'ตั้งไว้แล้ว · วางค่าใหม่เพื่อเปลี่ยน' : 'วางค่าที่นี่', 'data-sc': 'connect-' + f.field });
+          return h('label', { class: 'sc-field' },
+            h('span', { class: 'sc-label' }, set[f.name] ? '✅ ' : '⬜ ', f.label),
+            inputs[f.field],
+            h('span', { class: 'sc-muted sc-small' }, f.hint, ' · ', h('a', { href: LINKS[f.field], target: '_blank', rel: 'noopener' }, 'เปิดหน้านั้น')));
+        });
+        const save = h('button', { type: 'submit', class: 'sc-btn sc-primary', 'data-sc': 'connect-save' }, 'บันทึกและตรวจสอบ');
+        fill(box,
+          h('div', { class: done ? 'sc-alert-on' : 'sc-muted sc-small', 'data-sc': done ? 'connect-done' : 'connect-todo' },
+            done ? [icon('check'), h('span', null, 'ระบบพร้อมรับข้อความลูกค้า' + (r.oa_basic_id ? ' จาก ' + r.oa_basic_id : ''))]
+              : 'วางค่าที่ยังขาด แล้วกดบันทึก ระบบตรวจกับ LINE ให้ก่อนเก็บ ค่าถูกเก็บแบบเข้ารหัสและไม่แสดงกลับมาอีก'),
+          h('form', { class: 'sc-stack', onsubmit: async (e) => {
+            e.preventDefault();
+            const body = {};
+            for (const f of FIELDS) { const v = inputs[f.field].value.trim(); if (v) body[f.field] = v; }
+            if (!Object.keys(body).length) { app.toast('ยังไม่ได้วางค่า', 'err'); return; }
+            save.disabled = true;
+            try {
+              const res = await app.api.put('/api/admin/secrets', body);
+              app.toast('บันทึกแล้ว' + (res.oa_basic_id ? ' · เชื่อม OA ' + res.oa_basic_id + ' สำเร็จ' : ''), 'ok');
+              draw(res);
+            } catch (err) {
+              app.toast(err.message, 'err');
+              save.disabled = false;
+            }
+          } }, rows, h('div', null, save)));
+      };
+      app.api.get('/api/admin/secrets', { silentAuth: true })
+        .then(draw)
+        .catch((err) => {
+          if (err.status === 503 || err.status === 404) box.closest('.sc-card')?.remove();
+          else fill(box, h('div', { class: 'sc-muted sc-small' }, err.message));
+        });
+      return section('เชื่อมระบบ (แอดมิน)', null, box);
     }
 
     /** Alerts in the staff member's own LINE: link with a one-time code sent to the OA. */

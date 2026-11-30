@@ -753,3 +753,4 @@ select.sc-pinput.sc-empty { display: block; flex-direction: row; gap: 0; padding
 a.sc-btn { text-decoration: none; }
 .sc-alert-code { display: grid; gap: 8px; }
 .sc-alert-msg { font: 700 26px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .04em; padding: 10px 12px; border-radius: 10px; border: 1.5px dashed currentColor; text-align: center; user-select: all; }
+.sc-stack { display: grid; gap: 12px; }

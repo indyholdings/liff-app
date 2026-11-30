@@ -1,11 +1,12 @@
 // Supabase Edge Function entry (Deno). Wires real services into the pure app in
 // ./src and is the only file that imports from npm.
 //
-// Secrets (Supabase dashboard → Edge Functions → Secrets):
+// Secrets (Supabase dashboard → Edge Functions → Secrets, or entered by an admin in the
+// app under Settings → เชื่อมระบบ, which keeps them in Supabase Vault; the dashboard wins):
 //   SIDECAR_LINE_CHANNEL_SECRET, SIDECAR_LINE_CHANNEL_ACCESS_TOKEN   Messaging API channel of the sales OA
 //   ANTHROPIC_API_KEY                                                Claude API
-//   SIDECAR_ADMIN_KEY                                                any long random string; mints staff tokens
 // Optional:
+//   SIDECAR_ADMIN_KEY             any long random string; mints staff tokens with POST /api/admin/staff
 //   SIDECAR_PROFILE               "retail" (default) or "real_estate": stage names, card fields, prompts
 //   SIDECAR_LIFF_CHANNEL_ID       LINE Login channel id, lets staff sign in from the LIFF page
 //   SIDECAR_MODEL                 defaults to the profile's model (retail claude-opus-5-5, real_estate claude-haiku-5-5)
@@ -33,8 +34,7 @@ declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | unde
 
 const env = (name: string): string => Deno.env.get(name) ?? "";
 
-const REQUIRED = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY", "SIDECAR_ADMIN_KEY"];
-const missing = REQUIRED.filter((name) => !env(name));
+const REQUIRED = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY"];
 
 const BUCKET = "sidecar-media";
 
@@ -69,7 +69,7 @@ const storage: Deps["storage"] = {
   },
 };
 
-const lineHeaders = () => ({ Authorization: `Bearer ${env("SIDECAR_LINE_CHANNEL_ACCESS_TOKEN")}` });
+const lineHeaders = (token?: string) => ({ Authorization: `Bearer ${token ?? deps.env.LINE_CHANNEL_ACCESS_TOKEN}` });
 
 const line: Deps["line"] = {
   async getProfile(userId) {
@@ -113,8 +113,9 @@ const line: Deps["line"] = {
     const res = await fetch("https://api.line.me/v2/bot/info", { headers: lineHeaders() });
     if (!res.ok) return null;
     const body = await res.json();
-    basicIdCache = typeof body.basicId === "string" ? body.basicId : null;
-    return basicIdCache;
+    const id = typeof body.basicId === "string" ? body.basicId : null;
+    basicIdCache = id;
+    return id;
   },
 };
 
@@ -134,14 +135,15 @@ const notConfigured = async (): Promise<never> => {
   throw new BrainError("bad_output", "ANTHROPIC_API_KEY is not set");
 };
 
-const brain: Brain = env("ANTHROPIC_API_KEY")
-  ? createBrain(
+function makeBrain(apiKey: string): Brain {
+  if (!apiKey) return { analyzeConversation: notConfigured, analyzeImage: notConfigured };
+  return createBrain(
     // The card is filled in the background, so a slow call only delays it; cap it
     // well inside the edge function's background-task window.
-    new Anthropic({ apiKey: env("ANTHROPIC_API_KEY"), timeout: 60_000, maxRetries: 2 }),
+    new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 }),
     { model: env("SIDECAR_MODEL") || defaultModel(env("SIDECAR_PROFILE")) },
-  )
-  : { analyzeConversation: notConfigured, analyzeImage: notConfigured };
+  );
+}
 
 // Relays a verified LINE webhook call to a second system, byte for byte, so the
 // receiver can check the same signature. Only https targets are accepted.
@@ -170,11 +172,72 @@ const forward: Deps["forward"] = relayTo
   }
   : undefined;
 
+// ---- secrets entered in the app, kept in Supabase Vault ----
+
+const VAULT_NAMES = REQUIRED; // the vault secret is named like the dashboard secret
+let vaultValues: Record<string, string> = {};
+let vaultReadAt = 0;
+let brainKey = "";
+
+async function readVault(): Promise<Record<string, string>> {
+  const { rows } = await db.query(
+    `select name, decrypted_secret from vault.decrypted_secrets
+      where name in ('SIDECAR_LINE_CHANNEL_SECRET', 'SIDECAR_LINE_CHANNEL_ACCESS_TOKEN', 'ANTHROPIC_API_KEY')`,
+  );
+  return Object.fromEntries(rows.map((r: { name: string; decrypted_secret: string }) => [r.name, r.decrypted_secret ?? ""]));
+}
+
+const value = (name: string): string => env(name) || vaultValues[name] || "";
+
+// Re-reads the vault at most every 30 seconds while something is missing, and
+// applies what it finds. With every secret in the dashboard it never queries.
+async function refreshSecrets(force = false): Promise<void> {
+  const needVault = VAULT_NAMES.some((name) => !env(name));
+  if (needVault && (force || Date.now() - vaultReadAt > 30_000)) {
+    vaultReadAt = Date.now();
+    try {
+      vaultValues = await readVault();
+    } catch (err) {
+      console.error("[sidecar] reading secrets from Vault failed", err);
+    }
+  }
+  deps.env.LINE_CHANNEL_SECRET = value("SIDECAR_LINE_CHANNEL_SECRET");
+  if (deps.env.LINE_CHANNEL_ACCESS_TOKEN !== value("SIDECAR_LINE_CHANNEL_ACCESS_TOKEN")) basicIdCache = undefined;
+  deps.env.LINE_CHANNEL_ACCESS_TOKEN = value("SIDECAR_LINE_CHANNEL_ACCESS_TOKEN");
+  const key = value("ANTHROPIC_API_KEY");
+  if (key !== brainKey) {
+    brainKey = key;
+    deps.brain = makeBrain(key);
+  }
+  deps.missing = REQUIRED.filter((name) => !value(name));
+}
+
+const secrets: Deps["secrets"] = {
+  async status() {
+    return Object.fromEntries(VAULT_NAMES.map((name) => [name, !!value(name)]));
+  },
+  async save(values) {
+    for (const [name, secret] of Object.entries(values)) {
+      if (!VAULT_NAMES.includes(name)) continue;
+      const { rows } = await db.query(`select id from vault.secrets where name = $1`, [name]);
+      if (rows[0]) await db.query(`select vault.update_secret($1::uuid, $2)`, [rows[0].id, secret]);
+      else await db.query(`select vault.create_secret($1, $2, 'Sidecar: entered in the app')`, [secret, name]);
+    }
+    await refreshSecrets(true);
+  },
+  async checkLineToken(token) {
+    const res = await fetch("https://api.line.me/v2/bot/info", { headers: lineHeaders(token) });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return typeof body.basicId === "string" && body.basicId ? body.basicId : "(OA)";
+  },
+};
+
 const deps: Deps = {
   db,
   env: {
-    LINE_CHANNEL_SECRET: env("SIDECAR_LINE_CHANNEL_SECRET"),
-    LINE_CHANNEL_ACCESS_TOKEN: env("SIDECAR_LINE_CHANNEL_ACCESS_TOKEN"),
+    LINE_CHANNEL_SECRET: "",
+    LINE_CHANNEL_ACCESS_TOKEN: "",
     SIDECAR_ADMIN_KEY: env("SIDECAR_ADMIN_KEY"),
     LIFF_CHANNEL_ID: env("SIDECAR_LIFF_CHANNEL_ID") || undefined,
     DEBOUNCE_MS: env("SIDECAR_DEBOUNCE_MS") || undefined,
@@ -185,15 +248,19 @@ const deps: Deps = {
   forward,
   line,
   storage,
-  brain,
+  brain: makeBrain(""),
+  secrets,
   defer(promise) {
     const guarded = promise.catch((err) => console.error("[sidecar] background task failed", err));
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(guarded);
   },
   now: () => new Date(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  missing,
+  missing: [...REQUIRED],
   log: (message, detail) => console.error(`[sidecar] ${message}`, detail ?? ""),
 };
 
-Deno.serve((req) => handle(req, deps));
+Deno.serve(async (req) => {
+  await refreshSecrets();
+  return handle(req, deps);
+});

@@ -588,6 +588,9 @@ await (ESTATE ? seedEstate() : seed());
 
 // ---- wiring ----
 
+const DEV_SECRET_NAMES = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY"];
+const devSecrets: Record<string, string> = {};
+
 const deps: Deps = {
   db: { query: (sql, params) => pg.query(sql, params as any[]) as Promise<{ rows: any[] }> },
   env: {
@@ -612,6 +615,12 @@ const deps: Deps = {
   now: () => new Date(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   missing: [],
+  // The admin "เชื่อมระบบ" form: kept in memory; "dev-good-token" is the token LINE accepts.
+  secrets: {
+    status: async () => Object.fromEntries(DEV_SECRET_NAMES.map((n) => [n, !!devSecrets[n]])),
+    save: async (values) => { Object.assign(devSecrets, values); },
+    checkLineToken: async (token) => (token === "dev-good-token" ? "@devshop" : null),
+  },
 };
 
 let counter = 0;
