@@ -11,7 +11,8 @@
     "test:e2e": "node dev/e2e.mjs",
     "test:ui:gbl": "node extension/dev/smoke-gbl.mjs",
     "test:e2e:gbl": "node dev/e2e-gbl.mjs",
-    "build:brand": "node scripts/build-brand.mjs"
+    "build:brand": "node scripts/build-brand.mjs",
+    "test:contrast": "node extension/dev/contrast.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",

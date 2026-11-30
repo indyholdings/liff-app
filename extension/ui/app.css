@@ -644,10 +644,10 @@ html[data-theme="globallink"] body { background: #f5f2e9; }
   --surface: #ffffff;
   --soft: #eef3ec;
   --soft-2: #dee8dc;
-  --line: #e9eee6;
-  --ink: #14251a;
-  --muted: #57675a;
-  --faint: #8a968a;
+  --line: #d6dfd3;
+  --ink: #102016;
+  --muted: #445447;
+  --faint: #5a695d;
   --primary: #193e24;
   --primary-hover: #245634;
   --primary-ink: #f5f2e9;
@@ -703,8 +703,8 @@ html[data-theme="globallink"] body { background: #f5f2e9; }
     --soft-2: #28392d;
     --line: #223028;
     --ink: #f5f2e9;
-    --muted: #a9b4a6;
-    --faint: #76836f;
+    --muted: #c3ccc0;
+    --faint: #a3b09f;
     --primary: #2f6541;
     --primary-hover: #39784e;
     --primary-ink: #f5f2e9;

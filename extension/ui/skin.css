@@ -40,14 +40,14 @@
   --bg: #f3f4fa;
   --soft: #eff1f8;
   --soft-2: #e2e5f1;
-  --line: #eaecf4;
-  --ink: #171a2b;
-  --muted: #5e6480;
-  --faint: #969bb3;
+  --line: #dde0ec;
+  --ink: #12152a;
+  --muted: #4a5070;
+  --faint: #646a88;
   --primary: #5457e6;
   --primary-hover: #4a4cd6;
   --primary-ink: #ffffff;
-  --primary-grad: linear-gradient(135deg, #4f5cf0 0%, #7a54ea 100%);
+  --primary-grad: linear-gradient(135deg, #4a55e6 0%, #6a3fd8 100%);
   --primary-glow: rgba(98, 88, 236, 0.45);
   --accent: #7c5cff;
   --tint: #f1f1ff;
@@ -61,10 +61,10 @@
   --header-bg: #4358e8;
   --header-grad: linear-gradient(120deg, #4358e8 0%, #6a4bea 58%, #8450e0 100%);
   --header-ink: #ffffff;
-  --header-muted: rgba(255, 255, 255, 0.84);
+  --header-muted: #ffffff;
   --header-hover: rgba(255, 255, 255, 0.2);
   --header-line: transparent;
-  --header-chip: rgba(255, 255, 255, 0.18);
+  --header-chip: rgba(10, 12, 40, 0.26);
   --agent-grad: linear-gradient(135deg, #8fb8ff 0%, #b9a4ff 55%, #f2a7d8 100%);
   --agent-surface: #f8f8ff;
   --pipe-grad: linear-gradient(90deg, #7fa0ff, #7c5cff);
@@ -77,14 +77,14 @@
     --surface: #181a2c;
     --soft: #212439;
     --soft-2: #2b2f48;
-    --line: #262a41;
-    --ink: #eceefa;
-    --muted: #a3a8c4;
-    --faint: #6f7491;
-    --primary: #6f73f5;
+    --line: #33385a;
+    --ink: #f3f4fc;
+    --muted: #c0c4dc;
+    --faint: #9da2bf;
+    --primary: #5458e2;
     --primary-hover: #8084f8;
     --primary-ink: #ffffff;
-    --primary-grad: linear-gradient(135deg, #5a66f2 0%, #8a63f0 100%);
+    --primary-grad: linear-gradient(135deg, #4d58e0 0%, #6b47d6 100%);
     --primary-glow: rgba(110, 100, 245, 0.5);
     --accent: #9a84ff;
     --tint: #1c1d38;
@@ -102,7 +102,7 @@
 [data-theme="globallink"] .sc-root {
   --soft: #eef4ee;
   --soft-2: #dee8dc;
-  --line: #e8eee6;
+  --line: #d6dfd3;
   --primary-grad: linear-gradient(135deg, #193e24 0%, #27705a 100%);
   --primary-glow: rgba(31, 92, 69, 0.42);
   --accent: #dd633a;
@@ -113,9 +113,9 @@
   --due-ink: #ffffff;
   --header-grad: linear-gradient(120deg, #193e24 0%, #1f5c45 55%, #27705a 100%);
   --header-line: transparent;
-  --header-muted: rgba(245, 242, 233, 0.86);
+  --header-muted: #f5f2e9;
   --header-hover: rgba(245, 242, 233, 0.18);
-  --header-chip: rgba(245, 242, 233, 0.16);
+  --header-chip: rgba(6, 22, 12, 0.3);
   --agent-grad: linear-gradient(135deg, #8fd6ae 0%, #cfe7b0 45%, #f6b79c 100%);
   --agent-surface: #f6fbf7;
   --pipe-grad: linear-gradient(90deg, #7cc79b, #1f5c45);
@@ -126,8 +126,8 @@
   [data-theme="globallink"] .sc-root {
     --soft: #1d2b22;
     --soft-2: #28392d;
-    --line: #223028;
-    --primary-grad: linear-gradient(135deg, #2a5e3d 0%, #2f8266 100%);
+    --line: #2f4135;
+    --primary-grad: linear-gradient(135deg, #24563a 0%, #2a6e57 100%);
     --primary-glow: rgba(60, 150, 110, 0.4);
     --accent: #ee7b54;
     --tint: #18271d;
