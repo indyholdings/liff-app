@@ -328,3 +328,17 @@ live in `src/pricing.ts` (USD per million tokens; an unknown model is priced as 
 
 The forecast is the average cost of the days that had any use, times 30. The bot answers `/usage` for admins
 with today, this month, the forecast and the last 7 days.
+
+## Team console (v0.6)
+
+Settings → ทีม (แอดมิน) adds people and manages them. Every route is admin only.
+
+| Route | Body | Returns |
+|---|---|---|
+| `GET /api/admin/team` | | `{ team: [{ id, name, role, active, telegram, line, created_at }], me }` |
+| `POST /api/admin/team` | `{ name, role? }` (`agent` by default) | `{ member, app_link, telegram_link }` |
+| `PATCH /api/admin/team/:id` | any of `{ name, role, active }` | `{ member }`; switching off clears their alerts; nobody can demote or switch off themselves or the last active admin |
+| `POST /api/admin/team/:id/links` | | `{ member, app_link, telegram_link }`; a new sign-in token, the old one stops working |
+
+`app_link` is `<app_url>#token=<token>` (the app signs in from it). `telegram_link` opens the bot with a link
+code that is good for 48 hours. Without an `app_url` setting the token itself is returned as `token`.

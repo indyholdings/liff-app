@@ -10,6 +10,7 @@ import { analyseLead, analyseLeadsWithoutCard } from "./agent.ts";
 import { buildOrderSummary } from "./summary.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
 import { usageReport } from "./usage.ts";
+import { appUrl } from "./notify.ts";
 import {
   badRequest, cleanText, HttpError, isoOrNull, normalizePhone, notFound, ok, randomToken,
   round2, sha256Hex, timingSafeEqual, uniqueStrings,
@@ -509,6 +510,80 @@ const usageRate: Handler = async ({ deps, staff, body }) => {
   return ok({ usage: await usageReport(deps, 30) });
 };
 
+// ---- team (admin console) ----
+
+const INVITE_HOURS = 48;
+
+// A new sign-in link for a staff member (their old token stops working), and a
+// Telegram link that turns their alerts on, valid 48 hours.
+async function accessLinks(deps: Deps, staffId: number) {
+  const token = randomToken();
+  await repo.setTokenHash(deps.db, staffId, await sha256Hex(token));
+  const app = await appUrl(deps, {}, "token=" + token);
+  let telegram: string | null = null;
+  const bot = deps.telegram ? await deps.telegram.username().catch(() => null) : null;
+  if (bot) {
+    const code = randomToken().slice(3, 15).replace(/[-_]/g, "x");
+    await repo.setTelegramCode(deps.db, staffId, code, new Date(deps.now().getTime() + INVITE_HOURS * 3_600_000));
+    telegram = `https://t.me/${bot}?start=lnk_${code}`;
+  }
+  // Without an app address the token itself is returned, to paste into the app by hand.
+  return { app_link: app, telegram_link: telegram, ...(app ? {} : { token }) };
+}
+
+function cleanName(raw: unknown): string {
+  const name = cleanText(raw, 60);
+  if (!name) throw badRequest("ใส่ชื่อพนักงาน");
+  return name;
+}
+
+function cleanRole(raw: unknown): "admin" | "agent" {
+  if (raw === undefined || raw === null || raw === "") return "agent";
+  if (raw !== "admin" && raw !== "agent") throw badRequest("สิทธิ์ต้องเป็น admin หรือ agent");
+  return raw;
+}
+
+const teamList: Handler = async ({ deps, staff }) => {
+  requireAdmin(staff);
+  return ok({ team: await repo.teamMembers(deps.db), me: staff.id });
+};
+
+const teamAdd: Handler = async ({ deps, staff, body }) => {
+  requireAdmin(staff);
+  const name = cleanName(body.name);
+  const role = cleanRole(body.role);
+  const created = await repo.createStaff(deps.db, name, role, await sha256Hex(randomToken()));
+  return ok({ member: await repo.teamMember(deps.db, created.id), ...(await accessLinks(deps, created.id)) });
+};
+
+const teamPatch: Handler = async ({ deps, staff, params, body }) => {
+  requireAdmin(staff);
+  const id = intParam(params[0]);
+  const member = await repo.teamMember(deps.db, id);
+  if (!member) throw notFound("ไม่พบพนักงาน");
+  const patch: { role?: string; active?: boolean; name?: string } = {};
+  if (body.name !== undefined) patch.name = cleanName(body.name);
+  if (body.role !== undefined) patch.role = cleanRole(body.role);
+  if (body.active !== undefined) {
+    if (typeof body.active !== "boolean") throw badRequest("active ต้องเป็น true หรือ false");
+    patch.active = body.active;
+  }
+  const losesAdmin = member.active && member.role === "admin" && (patch.role === "agent" || patch.active === false);
+  if (id === staff.id && losesAdmin) throw badRequest("ปิดหรือลดสิทธิ์บัญชีตัวเองไม่ได้ ให้แอดมินคนอื่นทำแทน");
+  if (losesAdmin && (await repo.countActiveAdmins(deps.db)) <= 1) throw badRequest("ต้องมีแอดมินอย่างน้อย 1 คน");
+  await repo.updateTeamMember(deps.db, id, patch);
+  return ok({ member: await repo.teamMember(deps.db, id) });
+};
+
+const teamLinks: Handler = async ({ deps, staff, params }) => {
+  requireAdmin(staff);
+  const id = intParam(params[0]);
+  const member = await repo.teamMember(deps.db, id);
+  if (!member) throw notFound("ไม่พบพนักงาน");
+  if (!member.active) throw badRequest("บัญชีนี้ถูกปิดอยู่ เปิดบัญชีก่อน");
+  return ok({ member, ...(await accessLinks(deps, id)) });
+};
+
 async function adminCreateStaff(req: Request, deps: Deps): Promise<Response> {
   const key = req.headers.get("x-admin-key") ?? "";
   if (!deps.env.SIDECAR_ADMIN_KEY) throw new HttpError("not_configured", "SIDECAR_ADMIN_KEY is not set");
@@ -533,6 +608,10 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["DELETE", /^\/api\/staff\/notify$/, notifyOff],
   ["POST", /^\/api\/staff\/telegram-code$/, telegramCode],
   ["DELETE", /^\/api\/staff\/telegram$/, telegramOff],
+  ["GET", /^\/api\/admin\/team$/, teamList],
+  ["POST", /^\/api\/admin\/team$/, teamAdd],
+  ["PATCH", /^\/api\/admin\/team\/(\d+)$/, teamPatch],
+  ["POST", /^\/api\/admin\/team\/(\d+)\/links$/, teamLinks],
   ["GET", /^\/api\/admin\/usage$/, usageGet],
   ["PUT", /^\/api\/admin\/usage-rate$/, usageRate],
   ["GET", /^\/api\/admin\/secrets$/, secretsGet],

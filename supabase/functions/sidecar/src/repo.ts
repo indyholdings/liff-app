@@ -742,3 +742,40 @@ export function bangkokToday(db: Db, now: Date) {
     [now.toISOString()],
   ) as Promise<{ day: string; month: string }>;
 }
+
+// ---- team admin ----
+
+export interface TeamMember {
+  id: number; name: string; role: "admin" | "agent"; active: boolean;
+  telegram: boolean; line: boolean; created_at: string | Date;
+}
+
+const TEAM_COLS = `id, name, role, active, telegram_chat_id is not null as telegram,
+  notify_user_id is not null as line, created_at`;
+
+export function teamMembers(db: Db) {
+  return many<TeamMember>(db, `select ${TEAM_COLS} from sidecar.staff order by active desc, role, lower(name), id`);
+}
+
+export function teamMember(db: Db, id: number) {
+  return one<TeamMember>(db, `select ${TEAM_COLS} from sidecar.staff where id = $1`, [id]);
+}
+
+// A switched-off account keeps its history (notes, assignments) but cannot sign in or get alerts.
+export async function updateTeamMember(db: Db, id: number, patch: { role?: string; active?: boolean; name?: string }): Promise<void> {
+  const sets: string[] = [];
+  const params: unknown[] = [id];
+  const add = (column: string, value: unknown) => { params.push(value); sets.push(column + " = $" + params.length); };
+  if (patch.name !== undefined) add("name", patch.name);
+  if (patch.role !== undefined) add("role", patch.role);
+  if (patch.active !== undefined) {
+    add("active", patch.active);
+    if (!patch.active) sets.push("telegram_chat_id = null", "notify_user_id = null", "telegram_code = null");
+  }
+  if (sets.length) await db.query("update sidecar.staff set " + sets.join(", ") + " where id = $1", params);
+}
+
+export async function countActiveAdmins(db: Db): Promise<number> {
+  const row = await one<{ n: number }>(db, `select count(*)::int as n from sidecar.staff where active and role = 'admin'`);
+  return row?.n ?? 0;
+}

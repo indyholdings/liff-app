@@ -687,6 +687,11 @@ export function createMockApp(opts = {}) {
       } };
     }
 
+    if (p === '/api/admin/team' && method === 'GET') {
+      if (me.role !== 'admin') throw new HttpError(403, 'forbidden', 'admin only');
+      return { ok: true, me: me.id, team: db.staff.map((s) => ({ id: s.id, name: s.name, role: s.role, active: true, telegram: false, line: false })) };
+    }
+
     throw notFound('no such route: ' + method + ' ' + p);
   }
 

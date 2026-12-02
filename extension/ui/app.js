@@ -2163,7 +2163,105 @@
           newName, newPrice, h('button', { type: 'submit', class: 'sc-btn sc-small', 'data-sc': 'prod-add' }, icon('plus'), 'เพิ่ม')),
         list);
 
-      fill(this.body, isAdmin ? this.connectSection() : null, account, this.alertsSection(), isAdmin ? this.usageSection() : null, shop, catalog);
+      fill(this.body, isAdmin ? this.connectSection() : null, isAdmin ? this.teamSection() : null, account, this.alertsSection(), isAdmin ? this.usageSection() : null, shop, catalog);
+    }
+
+    /** Admin: the team. Add people, hand them a sign-in link, change roles, switch accounts off. */
+    teamSection() {
+      const app = this.app;
+      const box = h('div', { 'data-sc': 'team' }, h('div', { class: 'sc-skel sc-skel-block' }));
+      const ROLE = { admin: 'แอดมิน', agent: 'พนักงาน' };
+      let team = [];
+      let me = null;
+      let invite = null; // { name, app_link, telegram_link, token }
+
+      const message = (inv) => [
+        'สวัสดีคุณ' + inv.name + ' 👋',
+        'เข้าใช้ Globallink Connect ได้ที่ลิงก์นี้ (เข้าสู่ระบบให้อัตโนมัติ ลิงก์นี้ของคุณคนเดียว):',
+        inv.app_link || ('Token: ' + inv.token),
+        inv.telegram_link ? '\nรับแจ้งเตือนลูกค้าใหม่ทาง Telegram (กด Start):\n' + inv.telegram_link : '',
+        '\nบน iPhone: เปิดลิงก์ใน Safari → แชร์ → เพิ่มไปยังหน้าจอโฮม',
+      ].filter(Boolean).join('\n');
+
+      const run = async (btn, fn) => {
+        if (btn) btn.disabled = true;
+        try { await fn(); } catch (err) { app.toast(err.message, 'err'); }
+        if (btn) btn.disabled = false;
+      };
+      const load = async () => {
+        const r = await app.api.get('/api/admin/team', { silentAuth: true });
+        team = r.team || [];
+        me = r.me;
+        draw();
+      };
+      const patch = (m, body) => run(null, async () => {
+        const r = await app.api.patch('/api/admin/team/' + m.id, body);
+        Object.assign(m, r.member);
+        draw();
+      });
+
+      const inviteBox = () => {
+        if (!invite) return null;
+        const text = message(invite);
+        return h('div', { class: 'sc-invite', 'data-sc': 'team-invite' },
+          h('div', { class: 'sc-sec-sub' }, 'ส่งข้อความนี้ให้คุณ' + invite.name + ' ทางแชทส่วนตัว'),
+          h('pre', { class: 'sc-invite-text' }, text),
+          h('div', { class: 'sc-row-gap' },
+            h('button', { type: 'button', class: 'sc-btn sc-primary', 'data-sc': 'team-copy', onclick: () => (app.host.copy || copyText)(text).then(() => app.toast('คัดลอกข้อความแล้ว', 'ok'), () => app.toast('คัดลอกไม่ได้ เลือกข้อความแล้วคัดลอกเอง', 'err')) }, icon('copy'), 'คัดลอกข้อความ'),
+            h('a', { class: 'sc-btn', href: 'https://line.me/R/share?text=' + encodeURIComponent(text), target: '_blank', rel: 'noopener', 'data-sc': 'team-line' }, 'ส่งทาง LINE'),
+            h('button', { type: 'button', class: 'sc-btn sc-ghost sc-small', onclick: () => { invite = null; draw(); } }, 'ปิด')),
+          h('div', { class: 'sc-muted sc-small' }, 'ลิงก์เข้าแอปใช้แทนรหัสผ่าน ถ้าหลุดไป กด "ลิงก์ใหม่" ลิงก์เดิมจะใช้ไม่ได้ทันที'));
+      };
+
+      const row = (m) => {
+        const self = m.id === me;
+        return h('div', { class: 'sc-team-row' + (m.active ? '' : ' sc-off'), 'data-sc': 'team-row' },
+          h('div', { class: 'sc-team-who' },
+            h('b', null, m.name + (self ? ' (คุณ)' : '')),
+            h('span', { class: 'sc-muted sc-small' },
+              m.active ? (m.telegram ? '🔔 Telegram' : '🔕 ยังไม่รับแจ้งเตือน') : 'ปิดบัญชีแล้ว')),
+          h('select', { class: 'sc-input sc-team-role', 'aria-label': 'สิทธิ์ของ ' + m.name, disabled: self || !m.active,
+            onchange: (e) => patch(m, { role: e.target.value }) },
+            ['agent', 'admin'].map((r) => { const o = h('option', { value: r }, ROLE[r]); o.selected = m.role === r; return o; })),
+          m.active
+            ? h('div', { class: 'sc-row-gap' },
+              h('button', { type: 'button', class: 'sc-btn sc-small', 'data-sc': 'team-links', onclick: (e) => run(e.currentTarget, async () => {
+                const r = await app.api.post('/api/admin/team/' + m.id + '/links', {});
+                invite = { name: m.name, app_link: r.app_link, telegram_link: r.telegram_link, token: r.token };
+                draw();
+              }) }, 'ลิงก์ใหม่'),
+              self ? null : h('button', { type: 'button', class: 'sc-btn sc-small sc-ghost', 'data-sc': 'team-off', onclick: () => patch(m, { active: false }) }, 'ปิดบัญชี'))
+            : h('button', { type: 'button', class: 'sc-btn sc-small', onclick: () => patch(m, { active: true }) }, 'เปิดบัญชี'));
+      };
+
+      const draw = () => {
+        const name = h('input', { class: 'sc-input', type: 'text', placeholder: 'ชื่อพนักงาน เช่น Frank', 'aria-label': 'ชื่อพนักงานใหม่', 'data-sc': 'team-name', maxlength: '60' });
+        const role = h('select', { class: 'sc-input sc-team-role', 'aria-label': 'สิทธิ์', 'data-sc': 'team-role' },
+          h('option', { value: 'agent' }, ROLE.agent), h('option', { value: 'admin' }, ROLE.admin));
+        const add = h('button', { type: 'submit', class: 'sc-btn sc-primary', 'data-sc': 'team-add' }, icon('plus'), 'เพิ่ม');
+        const active = team.filter((m) => m.active).length;
+        fill(box,
+          h('form', { class: 'sc-team-add', onsubmit: (e) => {
+            e.preventDefault();
+            if (!name.value.trim()) { name.focus(); return; }
+            run(add, async () => {
+              const r = await app.api.post('/api/admin/team', { name: name.value.trim(), role: role.value });
+              team.push(r.member);
+              invite = { name: r.member.name, app_link: r.app_link, telegram_link: r.telegram_link, token: r.token };
+              app.toast('เพิ่มคุณ' + r.member.name + ' แล้ว', 'ok');
+              draw();
+            });
+          } }, name, role, add),
+          inviteBox(),
+          h('div', { class: 'sc-muted sc-small' }, 'ทีม ' + active + ' คน · แอดมินเห็นการตั้งค่าและค่าใช้จ่าย พนักงานดูแลลูกค้าได้ทุกอย่าง'),
+          h('div', { class: 'sc-team-list' }, team.map(row)));
+      };
+
+      load().catch((err) => {
+        if (err.status === 404 || err.status === 403) box.closest('.sc-card')?.remove();
+        else fill(box, h('div', { class: 'sc-muted sc-small' }, err.message));
+      });
+      return section('ทีม (แอดมิน)', null, box);
     }
 
     /** Admin: Claude tokens per day and what they cost, in baht. */
