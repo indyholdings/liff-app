@@ -74,6 +74,16 @@ describe("Telegram bot issues usernames and passwords", () => {
     assert.match(h.telegrams[h.telegrams.length - 1].text, /มีพนักงานชื่อ Frank Lee อยู่แล้ว/);
   });
 
+  it("/invite refuses a name that already has an account, so no duplicates are made", async () => {
+    const h = createHarness(pg);
+    await linkedAdmin(h);
+    await h.telegram("1001", "/adduser Tim");
+    await h.telegram("1001", "/invite tim");
+    assert.match(h.telegrams[h.telegrams.length - 1].text, /มีพนักงานชื่อ tim อยู่แล้ว/);
+    const { rows } = await pg.query(`select count(*)::int as n from sidecar.invites`);
+    assert.equal(rows[0].n, 0);
+  });
+
   it("/resetpw gives a new password and signs the person out; the old one stops working", async () => {
     const h = createHarness(pg);
     await linkedAdmin(h);

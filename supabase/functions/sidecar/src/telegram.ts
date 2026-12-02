@@ -93,6 +93,10 @@ async function handle(deps: Deps, chatId: string, firstName: string, text: strin
   if (cmd === "/invite" && isAdmin) {
     const name = arg.slice(0, 60);
     if (!name) return tg.send(chatId, "พิมพ์ชื่อด้วย เช่น /invite Tim");
+    // Inviting someone who already has an account would make a second one with the same name.
+    if (await repo.activeStaffByName(deps.db, name)) {
+      return tg.send(chatId, `มีพนักงานชื่อ ${name} อยู่แล้ว ใช้ /resetpw ${name} เพื่อออกรหัสผ่านใหม่แทน`);
+    }
     const bot = await tg.username();
     if (!bot) return tg.send(chatId, "ยังอ่านชื่อบอทไม่ได้ ลองใหม่อีกครั้ง");
     const code = randomCode();
