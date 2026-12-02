@@ -271,10 +271,11 @@ try {
   const fpanel = fpage.frameLocator('#sidecar-host iframe');
   await fpanel.locator('[data-sc="config"]').waitFor();
   await fpanel.locator('[data-sc="cfg-url"]').fill(BASE);
-  await fpanel.locator('[data-sc="cfg-token"]').fill(DEMO_TOKEN);
+  await fpanel.locator('[data-sc="cfg-user"]').fill('demo');
+  await fpanel.locator('[data-sc="cfg-pass"]').fill('demo-pass');
   await fpanel.locator('[data-sc="cfg-save"]').click();
   await fpanel.locator('[data-sc="lead-name"]').waitFor();
-  log('first run: config screen in the panel, then the open chat loads');
+  log('first run: sign in with username and password in the panel, then the open chat loads');
   await fresh.close();
 
   // ====================================================================== 2. mobile staff page
@@ -334,14 +335,20 @@ try {
   await setup.goto(BASE + '/staff.html');
   await setup.locator('[data-sc="config"]').waitFor();
   await setup.locator('[data-sc="cfg-url"]').fill(BASE);
+  await setup.locator('[data-sc="cfg-user"]').fill('demo');
+  await setup.locator('[data-sc="cfg-pass"]').fill('wrong-pass');
+  await setup.locator('[data-sc="cfg-save"]').click();
+  await waitFor(async () => (await setup.locator('[data-sc="cfg-msg"]').textContent()) === 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'wrong password rejected with a plain message');
+  await setup.screenshot({ path: path.join(SHOTS, '11-mobile-setup.png') });
+  await setup.locator('[data-sc="cfg-pass"]').fill('');
+  await setup.locator('[data-sc="cfg-token-box"] summary').click();
   await setup.locator('[data-sc="cfg-token"]').fill('wrong-token');
   await setup.locator('[data-sc="cfg-save"]').click();
-  await waitFor(async () => (await setup.locator('[data-sc="cfg-msg"]').isVisible()), 'wrong token rejected with a message');
-  await setup.screenshot({ path: path.join(SHOTS, '11-mobile-setup.png') });
+  await waitFor(async () => (await setup.locator('[data-sc="cfg-msg"]').textContent()).includes('token'), 'wrong token rejected with a message');
   await setup.locator('[data-sc="cfg-token"]').fill(DEMO_TOKEN);
   await setup.locator('[data-sc="cfg-save"]').click();
   await setup.locator('[data-sc="inbox-list"] .sc-row').first().waitFor();
-  log('first run on mobile: wrong token rejected, right token opens the inbox');
+  log('first run on mobile: wrong password and wrong token rejected, the right token opens the inbox');
   await setupCtx.close();
 
   // ====================================================================== 3. options page

@@ -39,10 +39,16 @@ async function many<T>(db: Db, sql: string, params: unknown[] = []): Promise<T[]
 
 // ---- staff ----
 
-const ME_COLS = `id, name, role, notify_user_id is not null as notify_linked, telegram_chat_id is not null as telegram_linked`;
+const ME_COLS = `id, name, role, username, notify_user_id is not null as notify_linked, telegram_chat_id is not null as telegram_linked`;
 
 export function staffByTokenHash(db: Db, hash: string) {
-  return one<Staff>(db, `select ${ME_COLS} from sidecar.staff where token_hash = $1 and active`, [hash]);
+  // The staff member's own token (a sign-in link), or a session opened with a password.
+  return one<Staff>(
+    db,
+    `select ${ME_COLS} from sidecar.staff
+      where active and (token_hash = $1 or id = (select staff_id from sidecar.sessions where token_hash = $1))`,
+    [hash],
+  );
 }
 
 export function staffByLineUser(db: Db, lineUserId: string) {
@@ -747,11 +753,12 @@ export function bangkokToday(db: Db, now: Date) {
 
 export interface TeamMember {
   id: number; name: string; role: "admin" | "agent"; active: boolean;
+  username: string | null; has_password: boolean;
   telegram: boolean; line: boolean; created_at: string | Date;
 }
 
-const TEAM_COLS = `id, name, role, active, telegram_chat_id is not null as telegram,
-  notify_user_id is not null as line, created_at`;
+const TEAM_COLS = `id, name, role, active, username, password_hash is not null as has_password,
+  telegram_chat_id is not null as telegram, notify_user_id is not null as line, created_at`;
 
 export function teamMembers(db: Db) {
   return many<TeamMember>(db, `select ${TEAM_COLS} from sidecar.staff order by active desc, role, lower(name), id`);
@@ -778,4 +785,74 @@ export async function updateTeamMember(db: Db, id: number, patch: { role?: strin
 export async function countActiveAdmins(db: Db): Promise<number> {
   const row = await one<{ n: number }>(db, `select count(*)::int as n from sidecar.staff where active and role = 'admin'`);
   return row?.n ?? 0;
+}
+
+// ---- username + password ----
+
+export async function usernameOwner(db: Db, username: string): Promise<number | null> {
+  const row = await one<{ id: number }>(db, `select id from sidecar.staff where lower(username) = lower($1)`, [username]);
+  return row?.id ?? null;
+}
+
+export async function staffUsername(db: Db, staffId: number): Promise<string | null> {
+  const row = await one<{ username: string | null }>(db, `select username from sidecar.staff where id = $1`, [staffId]);
+  return row?.username ?? null;
+}
+
+// A new password signs the person out of every password session.
+export async function setCredentials(db: Db, staffId: number, username: string, passwordHash: string): Promise<void> {
+  await db.query(
+    `update sidecar.staff set username = $2, password_hash = $3, failed_logins = 0, locked_until = null where id = $1`,
+    [staffId, username, passwordHash],
+  );
+  await db.query(`delete from sidecar.sessions where staff_id = $1`, [staffId]);
+}
+
+export async function setPasswordHash(db: Db, staffId: number, passwordHash: string): Promise<void> {
+  await db.query(`update sidecar.staff set password_hash = $2 where id = $1`, [staffId, passwordHash]);
+}
+
+export function passwordHashOf(db: Db, staffId: number) {
+  return one<{ password_hash: string | null }>(db, `select password_hash from sidecar.staff where id = $1`, [staffId]);
+}
+
+export function loginRecord(db: Db, username: string) {
+  return one<{
+    id: number; name: string; role: "admin" | "agent"; active: boolean;
+    password_hash: string | null; locked_until: string | Date | null;
+  }>(
+    db,
+    `select id, name, role, active, password_hash, locked_until from sidecar.staff where lower(username) = lower($1)`,
+    [username],
+  );
+}
+
+// The nth wrong password in a row locks the account for a while and starts the count again.
+export async function loginFailed(db: Db, staffId: number, now: Date, lockAfter: number, lockMinutes: number): Promise<void> {
+  await db.query(
+    `update sidecar.staff set
+       locked_until = case when failed_logins + 1 >= $2 then $3::timestamptz + make_interval(mins => $4) else locked_until end,
+       failed_logins = case when failed_logins + 1 >= $2 then 0 else failed_logins + 1 end
+     where id = $1`,
+    [staffId, lockAfter, now.toISOString(), lockMinutes],
+  );
+}
+
+export async function loginSucceeded(db: Db, staffId: number): Promise<void> {
+  await db.query(`update sidecar.staff set failed_logins = 0, locked_until = null where id = $1`, [staffId]);
+}
+
+export async function createSession(db: Db, staffId: number, tokenHash: string): Promise<void> {
+  await db.query(`insert into sidecar.sessions (token_hash, staff_id) values ($1, $2)`, [tokenHash, staffId]);
+}
+
+export async function deleteSession(db: Db, tokenHash: string): Promise<void> {
+  await db.query(`delete from sidecar.sessions where token_hash = $1`, [tokenHash]);
+}
+
+// An active staff member by exact name, any letter case (for bot commands).
+export function activeStaffByName(db: Db, name: string) {
+  return one<{ id: number; name: string; role: "admin" | "agent" }>(
+    db, `select id, name, role from sidecar.staff where active and lower(name) = lower($1) order by id limit 1`, [name],
+  );
 }

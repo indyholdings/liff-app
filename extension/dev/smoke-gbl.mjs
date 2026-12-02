@@ -114,7 +114,8 @@ try {
   assert((await page.locator('#sidecar-toggle img').getAttribute('src')).includes('logo-mark-colored'), 'collapse tab on the host page carries the logo mark');
   await page.screenshot({ path: path.join(SHOTS, '06-setup.png') });
   await panel.locator('[data-sc="cfg-url"]').fill(BASE);
-  await panel.locator('[data-sc="cfg-token"]').fill(DEMO_TOKEN);
+  await panel.locator('[data-sc="cfg-user"]').fill('demo');
+  await panel.locator('[data-sc="cfg-pass"]').fill('demo-pass');
   await panel.locator('[data-sc="cfg-save"]').click();
   await panel.locator('[data-sc="lead-name"]').waitFor();
   log('first run: setup screen with the Globallink logo and tagline, then the open chat loads');

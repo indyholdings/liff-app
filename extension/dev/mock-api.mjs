@@ -467,6 +467,11 @@ export function createMockApp(opts = {}) {
       return { ok: true, staff: staffView(s), token: s.token };
     }
 
+    if (p === '/api/login' && method === 'POST') {
+      const admin = db.staff.find((x) => x.role === 'admin');
+      if (body.username === 'demo' && body.password === 'demo-pass') return { ok: true, token: admin.token, staff: staffView(admin) };
+      throw new HttpError(401, 'unauthorized', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    }
     const me = auth(req);
     let m;
 

@@ -59,7 +59,7 @@ export async function createDb(): Promise<TestDb> {
 export async function resetDb(pg: TestDb): Promise<void> {
   await pg.exec(`
     truncate sidecar.order_items, sidecar.orders, sidecar.notes, sidecar.messages, sidecar.media,
-      sidecar.webhook_events, sidecar.leads, sidecar.products, sidecar.staff, sidecar.notifications, sidecar.invites, sidecar.ai_usage restart identity cascade;
+      sidecar.webhook_events, sidecar.leads, sidecar.products, sidecar.staff, sidecar.notifications, sidecar.invites, sidecar.ai_usage, sidecar.sessions restart identity cascade;
     delete from sidecar.settings where key not in ('shop_name', 'payment_instructions');
     update sidecar.settings set value = 'ร้านทดสอบ' where key = 'shop_name';
     update sidecar.settings set value = 'โอนเข้าบัญชี 000-0-00000-0' where key = 'payment_instructions';

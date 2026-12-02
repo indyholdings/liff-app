@@ -342,3 +342,23 @@ Settings → ทีม (แอดมิน) adds people and manages them. Every 
 
 `app_link` is `<app_url>#token=<token>` (the app signs in from it). `telegram_link` opens the bot with a link
 code that is good for 48 hours. Without an `app_url` setting the token itself is returned as `token`.
+
+## Username + password (v0.7)
+
+Staff can sign in with a username and password instead of a link or token. Passwords are PBKDF2-SHA256
+(100,000 rounds, random salt) in `staff.password_hash`; each sign-in opens a row in `sidecar.sessions`, so
+devices do not sign each other out. Five wrong passwords in a row lock the account for 15 minutes. A new
+password ends every password session of that person. Unknown names and wrong passwords get the same answer.
+
+| Route | Who | Body | Returns |
+|---|---|---|---|
+| `POST /api/login` | anyone | `{ username, password }` | `{ token, staff }`; 401 with a Thai message when wrong or locked |
+| `PUT /api/me/password` | signed in | `{ current, password }` (8+ characters) | `{}` |
+| `POST /api/admin/team/:id/password` | admin | | `{ member, credentials: { username, password, login_url }, text }` |
+
+`POST /api/admin/team` also returns `credentials`. Usernames are `a-z 0-9 . _ -`, 3–32 characters, unique
+regardless of case; one made from a Thai name is `staff<id>`.
+
+Telegram bot: `/adduser <name> [@username]` (admin) creates an agent with a username and password and replies
+with a message to forward; `/resetpw <name>` (admin) issues a new password; `/password` gives anyone linked a
+new password of their own, in their own chat.

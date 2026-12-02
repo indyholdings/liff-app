@@ -1,6 +1,6 @@
 // Shared shapes. Mirrors docs/sidecar-contract.md.
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 export const STAGES = [
   "new", "interested", "quoted", "awaiting_payment", "paid", "booked", "won", "lost", "spam",
@@ -94,7 +94,10 @@ export interface Msg {
 }
 
 // notify_linked / telegram_linked: where this person gets alerts (only on /api/me).
-export interface Staff { id: number; name: string; role: "admin" | "agent"; notify_linked?: boolean; telegram_linked?: boolean; }
+export interface Staff {
+  id: number; name: string; role: "admin" | "agent";
+  notify_linked?: boolean; telegram_linked?: boolean; username?: string | null;
+}
 
 export interface Settings { shop_name: string; payment_instructions: string; }
 

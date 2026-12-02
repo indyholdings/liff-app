@@ -462,6 +462,8 @@
           const base = STATUS_TEXT[res.status] || (res.status >= 500 ? STATUS_TEXT[500] : 'ทำรายการไม่สำเร็จ (' + res.status + ')');
           const detail = data && typeof data.message === 'string' && data.message ? ' — ' + data.message : '';
           const err = new ApiError(res.status, (data && data.error) || 'http_' + res.status, base + detail);
+          // The server's own words, for screens that explain the problem themselves (sign-in).
+          err.detail = data && typeof data.message === 'string' ? data.message : '';
           if (res.status === 401 && !opts.silentAuth && typeof api.onUnauthorized === 'function') api.onUnauthorized(err);
           throw err;
         }
@@ -2037,18 +2039,24 @@
       const host = app.host;
       const editableUrl = !host.config || host.config.apiUrlEditable !== false;
       this.urlInput = h('input', { class: 'sc-input', type: 'url', value: cfg.baseUrl, placeholder: 'https://xxxx.supabase.co/functions/v1/sidecar', autocomplete: 'off', spellcheck: 'false', 'data-sc': 'cfg-url' });
-      this.tokenInput = h('input', { class: 'sc-input', type: 'password', value: cfg.token, placeholder: 'staff token', autocomplete: 'off', spellcheck: 'false', 'data-sc': 'cfg-token' });
+      this.tokenInput = h('input', { class: 'sc-input', type: 'password', value: '', placeholder: 'staff token', autocomplete: 'off', spellcheck: 'false', 'data-sc': 'cfg-token' });
+      this.userInput = h('input', { class: 'sc-input', type: 'text', placeholder: 'ชื่อผู้ใช้', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', 'data-sc': 'cfg-user' });
+      this.passInput = h('input', { class: 'sc-input', type: 'password', placeholder: 'รหัสผ่าน', autocomplete: 'current-password', 'data-sc': 'cfg-pass' });
       this.msg = h('div', { class: 'sc-notice sc-warn', hidden: !message, 'data-sc': 'cfg-msg' }, message || '');
-      this.btn = h('button', { type: 'submit', class: 'sc-btn sc-primary sc-block', 'data-sc': 'cfg-save' }, 'บันทึกและเชื่อมต่อ');
+      this.btn = h('button', { type: 'submit', class: 'sc-btn sc-primary sc-block', 'data-sc': 'cfg-save' }, 'เข้าสู่ระบบ');
       const logo = brandLogo('landscape', 'auto', 'sc-brand-logo');
       const form = h('form', { class: 'sc-sec-body', onsubmit: (e) => { e.preventDefault(); this.save(); } },
         logo ? h('div', { class: 'sc-brand-head', 'data-sc': 'brand-head' }, logo, BRAND.tagline ? h('div', { class: 'sc-brand-tagline' }, BRAND.tagline) : null) : null,
         h('div', null,
           h('div', { class: 'sc-setup-title' }, 'เชื่อมต่อ ' + BRAND.name),
-          h('div', { class: 'sc-setup-help' }, 'ใส่ token ประจำตัวพนักงานที่แอดมินออกให้ (ใส่ครั้งเดียว)')),
+          h('div', { class: 'sc-setup-help' }, 'เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่านที่แอดมินให้มา')),
         this.msg,
         editableUrl ? h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'API URL'), this.urlInput) : null,
-        h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'Staff token'), this.tokenInput),
+        h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'ชื่อผู้ใช้'), this.userInput),
+        h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'รหัสผ่าน'), this.passInput),
+        h('details', { class: 'sc-small', 'data-sc': 'cfg-token-box' },
+          h('summary', { class: 'sc-muted' }, 'มี staff token แทน'),
+          h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'Staff token'), this.tokenInput)),
         this.btn,
         host.relogin ? h('button', { type: 'button', class: 'sc-btn sc-block', onclick: () => host.relogin() }, 'เข้าสู่ระบบด้วย LINE อีกครั้ง') : null,
         host.openOptions ? h('button', { type: 'button', class: 'sc-btn sc-ghost sc-block', onclick: () => host.openOptions() }, 'เปิดหน้าตั้งค่าส่วนขยาย') : null);
@@ -2056,10 +2064,25 @@
     }
     async save() {
       const cfg = { baseUrl: this.urlInput.value.trim().replace(/\/+$/, ''), token: this.tokenInput.value.trim() };
+      const username = this.userInput.value.trim();
+      const password = this.passInput.value;
       if (!cfg.baseUrl || !/^https?:\/\//i.test(cfg.baseUrl)) { this.show('API URL ต้องขึ้นต้นด้วย https://'); return; }
-      if (!cfg.token && !this.app.api.getConfig().idToken) { this.show('กรุณาใส่ staff token'); return; }
+      if (!cfg.token && !(username && password) && !this.app.api.getConfig().idToken) { this.show('กรุณาใส่ชื่อผู้ใช้และรหัสผ่าน'); return; }
       this.btn.disabled = true;
       this.btn.textContent = 'กำลังเชื่อมต่อ…';
+      try {
+        if (!cfg.token && username && password) {
+          // A password opens a session; its token is kept like any staff token.
+          this.app.api.setConfig({ baseUrl: cfg.baseUrl, token: '' });
+          const r = await this.app.api.post('/api/login', { username, password }, { silentAuth: true });
+          cfg.token = r.token;
+        }
+      } catch (err) {
+        this.show(err.status === 401 && err.detail ? err.detail : err.message);
+        this.btn.disabled = false;
+        this.btn.textContent = 'เข้าสู่ระบบ';
+        return;
+      }
       this.app.api.setConfig(cfg);
       try {
         const r = await this.app.api.get('/api/me', { silentAuth: true });
@@ -2070,7 +2093,7 @@
       } catch (err) {
         this.show(err.message);
         this.btn.disabled = false;
-        this.btn.textContent = 'บันทึกและเชื่อมต่อ';
+        this.btn.textContent = 'เข้าสู่ระบบ';
       }
     }
     show(text) { this.msg.hidden = false; this.msg.textContent = text; }
@@ -2104,8 +2127,25 @@
       const me = app.me || {};
       const isAdmin = me.role === 'admin';
 
+      const current = h('input', { class: 'sc-input', type: 'password', autocomplete: 'current-password', placeholder: 'รหัสผ่านเดิม', 'aria-label': 'รหัสผ่านเดิม', 'data-sc': 'pw-current' });
+      const next = h('input', { class: 'sc-input', type: 'password', autocomplete: 'new-password', placeholder: 'รหัสผ่านใหม่ (8 ตัวขึ้นไป)', 'aria-label': 'รหัสผ่านใหม่', 'data-sc': 'pw-new' });
+      const pwForm = h('details', { class: 'sc-small', 'data-sc': 'pw-box' },
+        h('summary', null, 'เปลี่ยนรหัสผ่าน'),
+        h('form', { class: 'sc-stack', onsubmit: async (e) => {
+          e.preventDefault();
+          const btn = e.currentTarget.querySelector('button');
+          btn.disabled = true;
+          try {
+            await app.api.put('/api/me/password', { current: current.value, password: next.value });
+            current.value = ''; next.value = '';
+            app.toast('เปลี่ยนรหัสผ่านแล้ว', 'ok');
+          } catch (err) { app.toast(err.message, 'err'); }
+          btn.disabled = false;
+        } }, current, next, h('div', null, h('button', { type: 'submit', class: 'sc-btn sc-small', 'data-sc': 'pw-save' }, 'บันทึกรหัสผ่าน'))));
       const account = section('บัญชี', null,
-        h('div', null, h('b', null, me.name || '—'), ' · ', me.role === 'admin' ? 'แอดมิน' : 'พนักงาน'),
+        h('div', null, h('b', null, me.name || '—'), ' · ', me.role === 'admin' ? 'แอดมิน' : 'พนักงาน',
+          me.username ? h('span', { class: 'sc-muted' }, ' · ชื่อผู้ใช้ ' + me.username) : null),
+        pwForm,
         h('div', { class: 'sc-row-gap' },
           h('button', { type: 'button', class: 'sc-btn sc-small', onclick: () => app.showConfig() }, 'เปลี่ยนการเชื่อมต่อ'),
           app.host.linkLine ? h('button', { type: 'button', class: 'sc-btn sc-small', 'data-sc': 'link-line', onclick: (e) => this.linkLine(e.currentTarget) }, 'ผูกบัญชี LINE นี้') : null));
@@ -2173,10 +2213,11 @@
       const ROLE = { admin: 'แอดมิน', agent: 'พนักงาน' };
       let team = [];
       let me = null;
-      let invite = null; // { name, app_link, telegram_link, token }
+      let invite = null; // { name, app_link, telegram_link, token, credentials }
 
-      const message = (inv) => [
+      const message = (inv) => inv.app_link === undefined && inv.credentials ? inv.text : [
         'สวัสดีคุณ' + inv.name + ' 👋',
+        inv.credentials ? 'ชื่อผู้ใช้: ' + inv.credentials.username + '\nรหัสผ่าน: ' + inv.credentials.password + '\n' : '',
         'เข้าใช้ Globallink Connect ได้ที่ลิงก์นี้ (เข้าสู่ระบบให้อัตโนมัติ ลิงก์นี้ของคุณคนเดียว):',
         inv.app_link || ('Token: ' + inv.token),
         inv.telegram_link ? '\nรับแจ้งเตือนลูกค้าใหม่ทาง Telegram (กด Start):\n' + inv.telegram_link : '',
@@ -2219,7 +2260,8 @@
           h('div', { class: 'sc-team-who' },
             h('b', null, m.name + (self ? ' (คุณ)' : '')),
             h('span', { class: 'sc-muted sc-small' },
-              m.active ? (m.telegram ? '🔔 Telegram' : '🔕 ยังไม่รับแจ้งเตือน') : 'ปิดบัญชีแล้ว')),
+              (m.username ? '@' + m.username + ' · ' : '') +
+              (m.active ? (m.telegram ? '🔔 Telegram' : '🔕 ยังไม่รับแจ้งเตือน') : 'ปิดบัญชีแล้ว'))),
           h('select', { class: 'sc-input sc-team-role', 'aria-label': 'สิทธิ์ของ ' + m.name, disabled: self || !m.active,
             onchange: (e) => patch(m, { role: e.target.value }) },
             ['agent', 'admin'].map((r) => { const o = h('option', { value: r }, ROLE[r]); o.selected = m.role === r; return o; })),
@@ -2230,6 +2272,12 @@
                 invite = { name: m.name, app_link: r.app_link, telegram_link: r.telegram_link, token: r.token };
                 draw();
               }) }, 'ลิงก์ใหม่'),
+              h('button', { type: 'button', class: 'sc-btn sc-small', 'data-sc': 'team-password', onclick: (e) => run(e.currentTarget, async () => {
+                const r = await app.api.post('/api/admin/team/' + m.id + '/password', {});
+                Object.assign(m, r.member);
+                invite = { name: m.name, credentials: r.credentials, text: r.text };
+                draw();
+              }) }, 'รหัสผ่านใหม่'),
               self ? null : h('button', { type: 'button', class: 'sc-btn sc-small sc-ghost', 'data-sc': 'team-off', onclick: () => patch(m, { active: false }) }, 'ปิดบัญชี'))
             : h('button', { type: 'button', class: 'sc-btn sc-small', onclick: () => patch(m, { active: true }) }, 'เปิดบัญชี'));
       };
@@ -2247,7 +2295,7 @@
             run(add, async () => {
               const r = await app.api.post('/api/admin/team', { name: name.value.trim(), role: role.value });
               team.push(r.member);
-              invite = { name: r.member.name, app_link: r.app_link, telegram_link: r.telegram_link, token: r.token };
+              invite = { name: r.member.name, app_link: r.app_link, telegram_link: r.telegram_link, token: r.token, credentials: r.credentials };
               app.toast('เพิ่มคุณ' + r.member.name + ' แล้ว', 'ok');
               draw();
             });

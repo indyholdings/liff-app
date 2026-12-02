@@ -281,6 +281,9 @@ async function connectTelegram(token: string): Promise<void> {
       { command: "invite", description: "เชิญพนักงาน (แอดมิน): /invite ชื่อ" },
       { command: "team", description: "ดูทีม (แอดมิน)" },
       { command: "usage", description: "ค่าใช้จ่าย AI รายวัน (แอดมิน)" },
+      { command: "adduser", description: "สร้างผู้ใช้ + รหัสผ่าน (แอดมิน): /adduser ชื่อ" },
+      { command: "resetpw", description: "ออกรหัสผ่านใหม่ (แอดมิน): /resetpw ชื่อ" },
+      { command: "password", description: "ขอรหัสผ่านใหม่ของตัวเอง" },
       { command: "remove", description: "ปิดบัญชีพนักงาน (แอดมิน): /remove ชื่อ" },
     ],
   }).catch(() => {});

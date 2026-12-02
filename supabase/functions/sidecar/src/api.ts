@@ -11,6 +11,7 @@ import { buildOrderSummary } from "./summary.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
 import { usageReport } from "./usage.ts";
 import { appUrl } from "./notify.ts";
+import { credentialsText, hashPassword, issueCredentials, login, verifyPassword } from "./auth.ts";
 import {
   badRequest, cleanText, HttpError, isoOrNull, normalizePhone, notFound, ok, randomToken,
   round2, sha256Hex, timingSafeEqual, uniqueStrings,
@@ -553,8 +554,41 @@ const teamAdd: Handler = async ({ deps, staff, body }) => {
   const name = cleanName(body.name);
   const role = cleanRole(body.role);
   const created = await repo.createStaff(deps.db, name, role, await sha256Hex(randomToken()));
-  return ok({ member: await repo.teamMember(deps.db, created.id), ...(await accessLinks(deps, created.id)) });
+  const credentials = await issueCredentials(deps, created, await appUrl(deps));
+  return ok({ member: await repo.teamMember(deps.db, created.id), ...(await accessLinks(deps, created.id)), credentials });
 };
+
+// A new password for a staff member (username kept, or made). Returned once.
+const teamPassword: Handler = async ({ deps, staff, params }) => {
+  requireAdmin(staff);
+  const member = await repo.teamMember(deps.db, intParam(params[0]));
+  if (!member) throw notFound("ไม่พบพนักงาน");
+  if (!member.active) throw badRequest("บัญชีนี้ถูกปิดอยู่ เปิดบัญชีก่อน");
+  const credentials = await issueCredentials(deps, member, await appUrl(deps));
+  return ok({ member: await repo.teamMember(deps.db, member.id), credentials, text: credentialsText(member.name, credentials) });
+};
+
+const changeOwnPassword: Handler = async ({ deps, staff, body }) => {
+  const next = typeof body.password === "string" ? body.password : "";
+  if (next.length < 8 || next.length > 128) throw badRequest("รหัสผ่านใหม่ต้องยาว 8 ตัวขึ้นไป");
+  const row = await repo.passwordHashOf(deps.db, staff.id);
+  if (row?.password_hash && !(await verifyPassword(String(body.current ?? ""), row.password_hash))) {
+    throw badRequest("รหัสผ่านเดิมไม่ถูกต้อง");
+  }
+  await repo.setPasswordHash(deps.db, staff.id, await hashPassword(next));
+  return ok();
+};
+
+async function passwordLogin(req: Request, deps: Deps): Promise<Response> {
+  const body = await readBody(req);
+  const result = await login(deps, body.username, body.password, randomToken, sha256Hex);
+  if (!result.ok) {
+    throw new HttpError("unauthorized", result.reason === "locked"
+      ? "ใส่รหัสผิดหลายครั้ง บัญชีถูกล็อกชั่วคราว ลองใหม่ใน 15 นาที หรือขอรหัสใหม่จากแอดมิน"
+      : "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+  }
+  return ok({ token: result.token, staff: result.staff });
+}
 
 const teamPatch: Handler = async ({ deps, staff, params, body }) => {
   requireAdmin(staff);
@@ -612,6 +646,8 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/admin\/team$/, teamAdd],
   ["PATCH", /^\/api\/admin\/team\/(\d+)$/, teamPatch],
   ["POST", /^\/api\/admin\/team\/(\d+)\/links$/, teamLinks],
+  ["POST", /^\/api\/admin\/team\/(\d+)\/password$/, teamPassword],
+  ["PUT", /^\/api\/me\/password$/, changeOwnPassword],
   ["GET", /^\/api\/admin\/usage$/, usageGet],
   ["PUT", /^\/api\/admin\/usage-rate$/, usageRate],
   ["GET", /^\/api\/admin\/secrets$/, secretsGet],
@@ -637,6 +673,7 @@ const ROUTES: [string, RegExp, Handler][] = [
 
 export async function handleApi(req: Request, url: URL, path: string, deps: Deps): Promise<Response> {
   if (path === "/api/admin/staff" && req.method === "POST") return adminCreateStaff(req, deps);
+  if (path === "/api/login" && req.method === "POST") return passwordLogin(req, deps);
   for (const [method, pattern, handler] of ROUTES) {
     if (method !== req.method) continue;
     const match = pattern.exec(path);

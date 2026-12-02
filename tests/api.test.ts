@@ -96,7 +96,7 @@ describe("staff tokens", () => {
     assert.match(stored, /^[0-9a-f]{64}$/);
     assert.notEqual(stored, res.body.token);
     const me = await h.api("GET", "/api/me", undefined, { Authorization: `Bearer ${res.body.token}` });
-    assert.deepEqual(me.body.staff, { id: res.body.staff.id, name: "ต้น", role: "agent", notify_linked: false, telegram_linked: false });
+    assert.deepEqual(me.body.staff, { id: res.body.staff.id, name: "ต้น", role: "agent", username: null, notify_linked: false, telegram_linked: false });
   });
 
   it("refuses a wrong or missing admin key", async () => {
