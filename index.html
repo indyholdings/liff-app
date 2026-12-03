@@ -452,7 +452,7 @@ footer{background:#0a141f;color:#fff;padding:60px 24px 100px;text-align:center}
       <li><a href="#services" onclick="closeMenu()"><span class="mi">✨</span>บริการ</a></li>
       <li><a href="#products" onclick="closeMenu()"><span class="mi">🛍️</span>สินค้า</a></li>
       <li><a href="#contact" onclick="closeMenu()"><span class="mi">💬</span>ติดต่อ</a></li>
-      <li class="nav-mobile-cta"><a href="https://liff.line.me/2010034571-sTWhmIFr" class="btn-line" onclick="closeMenu()">💬 ทักไลน์ปรึกษาน้องใจฟู</a></li>
+      <li class="nav-mobile-cta"><a href="https://line.me/R/ti/p/@jaifusolution" class="btn-line" onclick="closeMenu()">💬 ทักไลน์ปรึกษาน้องใจฟู</a></li>
     </ul>
     <button class="nav-login" id="navLogin" onclick="openLogin()"><img class="ava" id="navAva" alt=""><span id="navLoginText">เข้าสู่ระบบ</span></button>
     <button class="menu-toggle" onclick="toggleMenu()" aria-label="เมนู">☰</button>
@@ -506,7 +506,7 @@ footer{background:#0a141f;color:#fff;padding:60px 24px 100px;text-align:center}
       </div>
       <p>คัดเกรดนางฟ้า ตรวจเช็ค 24 จุด พร้อมประกัน ให้คุณ<b>ใจฟู</b>ทุกการช้อป <br><span style="font-size:14px;color:#7a8698">Buy · Installment · Pawn — with a heart you can trust.</span></p>
       <div class="hero-cta">
-        <a href="https://liff.line.me/2010034571-sTWhmIFr" class="btn-line">💬 ทักไลน์ปรึกษาน้องใจฟู</a>
+        <a href="https://line.me/R/ti/p/@jaifusolution" class="btn-line">💬 ทักไลน์ปรึกษาน้องใจฟู</a>
         <a href="#catalog" class="btn-ghost">📱 ดูรุ่นทั้งหมด</a>
       </div>
       <div class="trust-row">
@@ -679,14 +679,14 @@ footer{background:#0a141f;color:#fff;padding:60px 24px 100px;text-align:center}
 <section class="cta-banner reveal">
   <h2>พร้อมให้คุณ <em>ใจฟู</em> แล้วหรือยัง?</h2>
   <p>ทักแชทมาคุยกับน้องใจฟูได้เลย ปรึกษาฟรี ไม่มีกดดัน</p>
-  <a href="https://liff.line.me/2010034571-sTWhmIFr" class="btn-line">💬 เริ่มแชทกับน้องใจฟู</a>
+  <a href="https://line.me/R/ti/p/@jaifusolution" class="btn-line">💬 เริ่มแชทกับน้องใจฟู</a>
 </section>
 
 <footer id="contact">
   <div class="footer-logo"><img class="jaifu-logo" alt="JAIFU"><b>JAIFU</b></div>
   <p style="color:var(--gold-light);font-size:15px">สินค้ามือสอง คุณภาพนางฟ้า</p>
   <div class="footer-contact">
-    <a href="https://liff.line.me/2010034571-sTWhmIFr">💬 LINE Official</a>
+    <a href="https://line.me/R/ti/p/@jaifusolution">💬 LINE Official</a>
     <a href="#products">🛍️ ดูสินค้า</a>
     <a href="tel:0616340444">📞 061-634-0444</a>
   </div>
@@ -694,7 +694,7 @@ footer{background:#0a141f;color:#fff;padding:60px 24px 100px;text-align:center}
   <p class="footer-copy">© 2026 JAIFU Solutions · All Rights Reserved</p>
 </footer>
 
-<a href="https://liff.line.me/2010034571-sTWhmIFr" class="fab"><span class="pulse"></span><span class="fab-text">ทักไลน์</span><span style="font-size:20px">💬</span></a>
+<a href="https://line.me/R/ti/p/@jaifusolution" class="fab"><span class="pulse"></span><span class="fab-text">ทักไลน์</span><span style="font-size:20px">💬</span></a>
 
 <div class="lightbox" id="lightbox" onclick="if(event.target===this)closeGallery()">
   <button class="lb-close" onclick="closeGallery()" aria-label="ปิด">✕</button>
@@ -738,8 +738,20 @@ const products = [
   {cat:'watch',name:'Apple Watch S9',desc:'45mm · สภาพ 92%',price:9900,old:14900,badge:''}
 ];
 const fmt = n => '฿'+n.toLocaleString();
-const LINE = 'https://liff.line.me/2010034571-sTWhmIFr';
+/* LINE OA (bot) — ปุ่มทักไลน์ทุกปุ่มต้องพาไปห้องแชท OA ไม่ใช่ LIFF URL ของหน้านี้เอง
+   (ถ้าเปลี่ยน OA ให้แก้ LINE_OA ที่เดียว — ปุ่มที่ลิงก์ line.me/R/ti/p/ จะอัปเดตตาม) */
 const LINE_OA = '@jaifusolution';
+const LINE = 'https://line.me/R/ti/p/' + LINE_OA;
+function openOA(url){
+  // ใน LINE app: เปิด URL scheme ในแท็บเดิมให้ LINE จัดการเปิดห้องแชท
+  // นอก LINE (เช่น desktop): เปิดแท็บใหม่
+  const inLine = (typeof liff !== 'undefined' && liff.isInClient && (()=>{try{return liff.isInClient();}catch(e){return false;}})())
+              || /Line\//i.test(navigator.userAgent);
+  if(inLine){ location.href = url; } else { window.open(url, '_blank'); }
+}
+document.addEventListener('DOMContentLoaded', ()=>{
+  document.querySelectorAll('a[href^="https://line.me/R/ti/p/"]').forEach(a=>{ a.href = LINE; });
+});
 
 /* ===== Interest funnel (เก็บสถิติ view/click ต่อสินค้า) ===== */
 const _stats = {};
@@ -755,7 +767,7 @@ function interestClick(i){
   // ข้อความตั้งต้น: รุ่น + สเปคย่อ + ราคา
   const msg = 'สนใจ ' + p.name + ' (' + p.desc + ') ราคา ' + fmt(p.price) + ' ขอรายละเอียดเพิ่มเติมครับ/ค่ะ';
   const url = 'https://line.me/R/oaMessage/' + LINE_OA + '/?' + encodeURIComponent(msg);
-  window.open(url, '_blank');
+  openOA(url);
 }
 
 function deviceSVG(){return `<div class="device sm"><div class="cam"></div><div class="shimmer"></div></div>`;}
