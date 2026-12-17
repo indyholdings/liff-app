@@ -59,7 +59,7 @@ export async function createDb(): Promise<TestDb> {
 export async function resetDb(pg: TestDb): Promise<void> {
   await pg.exec(`
     truncate sidecar.order_items, sidecar.orders, sidecar.notes, sidecar.messages, sidecar.media,
-      sidecar.webhook_events, sidecar.leads, sidecar.products, sidecar.staff, sidecar.notifications, sidecar.invites, sidecar.ai_usage, sidecar.sessions restart identity cascade;
+      sidecar.webhook_events, sidecar.chat_topics, sidecar.channel_identities, sidecar.leads, sidecar.products, sidecar.staff, sidecar.notifications, sidecar.invites, sidecar.ai_usage, sidecar.sessions restart identity cascade;
     delete from sidecar.settings where key not in ('shop_name', 'payment_instructions');
     update sidecar.settings set value = 'ร้านทดสอบ' where key = 'shop_name';
     update sidecar.settings set value = 'โอนเข้าบัญชี 000-0-00000-0' where key = 'payment_instructions';
@@ -90,6 +90,8 @@ export interface Harness {
   replies: { token: string; text: string }[];
   // Telegram messages the bot sent.
   telegrams: { chat: string; text: string; button?: { text: string; url: string } }[];
+  // Training-log rows sent to the Sheets / Lark webhooks.
+  posts: { url: string; body: any }[];
   // Sends an update to the Telegram webhook as the given chat.
   telegram(chatId: string, text: string, opts?: { secret?: string; chatType?: string }): Promise<{ status: number; body: any }>;
   clock: Date;
@@ -117,7 +119,7 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
     nextAnalysis: emptyAnalysis(),
     nextImage: { category: "other", caption: null, slip: null } as ImageAnalysis,
     content: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" },
-    profiles: new Map(), idTokens: new Map(), pushes: [], replies: [], telegrams: [],
+    profiles: new Map(), idTokens: new Map(), pushes: [], replies: [], telegrams: [], posts: [],
     clock: new Date("2026-11-23T10:00:00.000Z"),
     logs: [],
   } as unknown as Harness;
@@ -152,6 +154,7 @@ export function createHarness(pg: TestDb, opts: { manualSleep?: boolean } = {}):
         return h.nextImage;
       },
     },
+    post: async (url, body) => { h.posts.push({ url, body }); },
     defer: (p) => { deferred.push(p); },
     now: () => h.clock,
     sleep: (_ms) =>

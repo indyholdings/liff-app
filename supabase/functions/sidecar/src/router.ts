@@ -5,7 +5,9 @@ import { VERSION } from "./types.ts";
 import { handleApi } from "./api.ts";
 import { handleWebhook } from "./webhook.ts";
 import { getProfile } from "./profiles.ts";
-import { notifyDueFollowUps } from "./notify.ts";
+import { notifyDueFollowUps, remindWaitingTakeovers } from "./notify.ts";
+import { syncTopics } from "./training.ts";
+import { handleTrainingHook } from "./api.ts";
 import { handleTelegram } from "./telegram.ts";
 import { fail, HttpError, logError, ok, preflight } from "./util.ts";
 
@@ -30,7 +32,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (path === "/telegram" && req.method === "POST") return await handleTelegram(req, deps);
     // Called by a schedule (pg_cron). Needs no key: it only announces follow-ups
     // that are due and not yet announced, so extra calls send nothing new.
-    if (path === "/cron/follow-ups" && req.method === "POST") return ok(await notifyDueFollowUps(deps));
+    // The same run reminds about takeovers nobody claimed and retries training-log copies.
+    if (path === "/cron/follow-ups" && req.method === "POST") {
+      const followUps = await notifyDueFollowUps(deps);
+      const takeovers = await remindWaitingTakeovers(deps);
+      const training = await syncTopics(deps);
+      return ok({ ...followUps, takeovers, training });
+    }
+    if (path === "/hooks/training" && req.method === "POST") return await handleTrainingHook(req, deps);
     if (path === "/api" || path.startsWith("/api/")) return await handleApi(req, url, path, deps);
     return fail("not_found", "No such route");
   } catch (err) {

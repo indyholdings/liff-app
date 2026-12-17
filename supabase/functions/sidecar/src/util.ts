@@ -24,7 +24,7 @@ export function preflight(): Response {
 
 const STATUS: Record<string, number> = {
   bad_request: 400, unauthorized: 401, forbidden: 403, not_found: 404,
-  internal: 500, not_configured: 503,
+  internal: 500, send_failed: 502, not_configured: 503,
 };
 
 // An error the router turns into `{ ok: false, error, message }`.

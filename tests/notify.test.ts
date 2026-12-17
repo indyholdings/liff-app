@@ -23,7 +23,9 @@ async function link(h: Harness, lineUserId: string, token = STAFF_TOKEN): Promis
 }
 
 const cron = (h: Harness) =>
-  handle(new Request("http://localhost/cron/follow-ups", { method: "POST" }), h.deps).then((r) => r.json());
+  handle(new Request("http://localhost/cron/follow-ups", { method: "POST" }), h.deps).then((r) => r.json())
+    // The same run also reports takeover reminders and training-log copies (tests/takeover.test.ts).
+    .then(({ takeovers: _t, training: _s, ...followUps }) => followUps);
 
 describe("linking a staff member's LINE", () => {
   it("gives a 6-digit code with a link that opens the OA chat with the message typed in", async () => {

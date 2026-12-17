@@ -572,6 +572,25 @@ export function createMockApp(opts = {}) {
       return bundle(l, 'id');
     }
 
+    // v0.8: reply from the page and takeover (the stand-in stores the message; nothing is sent).
+    if (method === 'POST' && (m = /^\/api\/leads\/(\d+)\/messages$/.exec(p))) {
+      const l = getLead(m[1]);
+      const text = String(body.text || '').trim();
+      if (!text) throw bad('text is required');
+      db.messages.push({ id: db.id(), lead_id: l.id, direction: 'out', type: 'text', text, media_id: null, sent_at: now(), channel: 'line', staff_name: me.name, status: 'sent' });
+      l.suggested_reply = null; l.takeover_at = null; l.takeover_reason = null; l.takeover_question = null;
+      l.last_message_at = now(); l.last_message_preview = text;
+      return bundle(l, 'id');
+    }
+    if (method === 'POST' && (m = /^\/api\/leads\/(\d+)\/takeover$/.exec(p))) {
+      const l = getLead(m[1]);
+      if (l.takeover_at && !l.takeover_by) { l.takeover_by = me.id; l.takeover_by_name = me.name; l.takeover_taken_at = now(); }
+      return bundle(l, 'id');
+    }
+    if (method === 'GET' && p === '/api/admin/training') {
+      return { ok: true, topics: [], counts: {}, popular: [], settings: { sheets_url: '', lark_url: '', remind_minutes: 10, sync_key: '', sync_available: true }, labels: { reasons: {}, statuses: {} }, line_sent_month: db.messages.filter((x) => x.direction === 'out').length };
+    }
+
     if (method === 'POST' && (m = /^\/api\/leads\/(\d+)\/notes$/.exec(p))) {
       const l = getLead(m[1]);
       const text = String(body.body || '').trim();

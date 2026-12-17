@@ -80,6 +80,14 @@ export function slipText(name: string, amountText: string, verdict: string): str
   return `💰 สลิป ${amountText} · ${name}\n${verdict}\nตรวจยอดเข้าบัญชีแล้วกดยืนยันใน Sidecar`;
 }
 
+export function takeoverText(name: string, reason: string, question: string | null): string {
+  return [`🙋 รอแอดมิน Takeover · ${name}`, `AI ไม่ได้ตอบ: ${reason}`, question ? `ลูกค้าถาม: ${question}` : ""].filter(Boolean).join("\n");
+}
+
+export function takeoverReminderText(name: string, minutes: number, question: string | null): string {
+  return [`⏳ ยังไม่มีคนรับเรื่อง (เกิน ${minutes} นาที) · ${name}`, question ? `ลูกค้าถาม: ${question}` : "", "ลูกค้ายังไม่ได้รับคำตอบ"].filter(Boolean).join("\n");
+}
+
 export function dueText(name: string, next: string | null): string {
   return `⏰ ถึงเวลาติดตาม · ${name}\n👉 ${next || "ทักลูกค้าอีกครั้ง"}`;
 }
@@ -96,4 +104,25 @@ export async function notifyDueFollowUps(deps: Deps): Promise<{ due: number; sen
     });
   }
   return { due: due.length, sent };
+}
+
+export const DEFAULT_REMIND_MINUTES = 10;
+
+export async function remindMinutes(deps: Deps): Promise<number> {
+  const n = Number(await repo.getSettingValue(deps.db, "takeover_remind_minutes"));
+  return Number.isInteger(n) && n >= 1 && n <= 1440 ? n : DEFAULT_REMIND_MINUTES;
+}
+
+// One more alert, to everyone, for each takeover nobody has claimed in time.
+export async function remindWaitingTakeovers(deps: Deps): Promise<{ waiting: number; reminded: number }> {
+  if (!deps.line.push && !deps.telegram) return { waiting: 0, reminded: 0 };
+  const minutes = await remindMinutes(deps);
+  const waiting = await repo.claimTakeoverReminders(deps.db, deps.now(), minutes);
+  let reminded = 0;
+  for (const lead of waiting) {
+    reminded += await notifyStaff(deps, {
+      leadId: lead.id, assigneeId: null, text: takeoverReminderText(leadLabel(lead), minutes, lead.takeover_question),
+    });
+  }
+  return { waiting: waiting.length, reminded };
 }

@@ -10,7 +10,7 @@
 
 import type {
   Db, Lead, LeadLite, Media, MediaCategory, Msg, Note, Order, OrderItem, OrderStatus,
-  PaymentMethod, Product, Settings, SlipInfo, Staff, Stage,
+  PaymentMethod, Product, Settings, SlipInfo, Staff, Stage, Topic, TopicStatus,
 } from "./types.ts";
 import { STAGES } from "./types.ts";
 import { round2 } from "./util.ts";
@@ -22,8 +22,11 @@ const LEAD_COLS = `
   l.assignee_id, s.name as assignee_name,
   l.ai_summary, l.next_action, l.suggested_reply, l.follow_up_at,
   to_jsonb(l.locked_fields) as locked_fields,
-  l.last_message_at, l.last_message_preview, l.created_at, l.updated_at`;
-const LEAD_FROM = `from sidecar.leads l left join sidecar.staff s on s.id = l.assignee_id`;
+  l.last_message_at, l.last_message_preview,
+  l.takeover_at, l.takeover_reason, l.takeover_question, l.takeover_by, ts.name as takeover_by_name, l.takeover_taken_at,
+  l.created_at, l.updated_at`;
+const LEAD_FROM = `from sidecar.leads l left join sidecar.staff s on s.id = l.assignee_id
+  left join sidecar.staff ts on ts.id = l.takeover_by`;
 const LITE_COLS = `l.id, l.display_name, l.full_name, l.phone, l.picture_url, l.stage, l.last_message_at`;
 const TEXT_ARRAY = (n: number) => `array(select jsonb_array_elements_text($${n}::text::jsonb))`;
 
@@ -107,7 +110,7 @@ export function leadsWithPhone(db: Db, phone: string, exceptId: number) {
   );
 }
 
-export interface LeadFilter { stage?: Stage; q?: string; due?: boolean; limit: number; offset: number; now: Date; }
+export interface LeadFilter { stage?: Stage; q?: string; due?: boolean; takeover?: boolean; limit: number; offset: number; now: Date; }
 
 export async function listLeads(db: Db, f: LeadFilter) {
   const where: string[] = [];
@@ -119,11 +122,12 @@ export async function listLeads(db: Db, f: LeadFilter) {
     where.push(`(l.display_name ilike $${n} or l.full_name ilike $${n} or l.phone ilike $${n})`);
   }
   if (f.due) { params.push(f.now.toISOString()); where.push(`l.follow_up_at <= $${params.length}::timestamptz`); }
+  if (f.takeover) where.push(`l.takeover_at is not null`);
   params.push(f.limit, f.offset);
   const leads = await many<Lead>(
     db,
     `select ${LEAD_COLS} ${LEAD_FROM} ${where.length ? "where " + where.join(" and ") : ""}
-     order by l.last_message_at desc nulls last, l.id desc
+     order by (l.takeover_at is not null and l.takeover_by is null) desc, l.last_message_at desc nulls last, l.id desc
      limit $${params.length - 1} offset $${params.length}`,
     params,
   );
@@ -134,7 +138,8 @@ export async function listLeads(db: Db, f: LeadFilter) {
   const due = await one<{ n: number }>(
     db, `select count(*)::int as n from sidecar.leads where follow_up_at <= $1::timestamptz`, [f.now.toISOString()],
   );
-  return { leads, counts, due_count: due?.n ?? 0 };
+  const waiting = await one<{ n: number }>(db, `select count(*)::int as n from sidecar.leads where takeover_at is not null`);
+  return { leads, counts, due_count: due?.n ?? 0, takeover_count: waiting?.n ?? 0 };
 }
 
 // Creates the lead on first contact. `inserted` tells the caller to fetch the LINE profile.
@@ -151,9 +156,10 @@ export function upsertLeadByLineUser(db: Db, lineUserId: string, oaId: string | 
 const TEXT_COLUMNS = new Set([
   "display_name", "picture_url", "full_name", "phone", "address", "postcode", "stage",
   "chat_id", "ai_summary", "next_action", "suggested_reply", "last_message_preview",
+  "takeover_reason", "takeover_question",
 ]);
 const ARRAY_COLUMNS = new Set(["tags", "interests", "locked_fields"]);
-const TIME_COLUMNS = new Set(["follow_up_at", "last_message_at", "processing_at"]);
+const TIME_COLUMNS = new Set(["follow_up_at", "last_message_at", "processing_at", "takeover_at", "takeover_taken_at", "takeover_reminded_at"]);
 const JSON_COLUMNS = new Set(["details"]);
 
 // Partial update. Keys outside the whitelists are ignored.
@@ -166,7 +172,7 @@ export async function updateLead(db: Db, id: number, patch: Record<string, unkno
     else if (ARRAY_COLUMNS.has(key)) { params.push(JSON.stringify(value ?? [])); sets.push(`${key} = ${TEXT_ARRAY(params.length)}`); }
     else if (TIME_COLUMNS.has(key)) { params.push(value); sets.push(`${key} = $${params.length}::timestamptz`); }
     else if (JSON_COLUMNS.has(key)) { params.push(JSON.stringify(value ?? {})); sets.push(`${key} = $${params.length}::text::jsonb`); }
-    else if (key === "assignee_id") { params.push(value); sets.push(`assignee_id = $${params.length}`); }
+    else if (key === "assignee_id" || key === "takeover_by") { params.push(value); sets.push(`${key} = $${params.length}`); }
   }
   if (!sets.length) return;
   params.push(now.toISOString());
@@ -229,16 +235,19 @@ export async function forgetWebhookEvent(db: Db, eventId: string): Promise<void>
 export interface NewMessage {
   lead_id: number; line_message_id: string | null; direction: "in" | "out";
   type: Msg["type"]; text: string | null; sent_at: Date;
+  channel?: string; staff_id?: number | null; staff_name?: string | null;
+  status?: "sent" | "failed"; error?: string | null;
 }
 
 // Returns null when the LINE message id is already stored.
 export async function insertMessage(db: Db, m: NewMessage): Promise<number | null> {
   const row = await one<{ id: number }>(
     db,
-    `insert into sidecar.messages (lead_id, line_message_id, direction, type, text, sent_at)
-     values ($1, $2, $3, $4, $5, $6::timestamptz)
+    `insert into sidecar.messages (lead_id, line_message_id, direction, type, text, sent_at, channel, staff_id, staff_name, status, error)
+     values ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8, $9, $10, $11)
      on conflict (line_message_id) do nothing returning id`,
-    [m.lead_id, m.line_message_id, m.direction, m.type, m.text, m.sent_at.toISOString()],
+    [m.lead_id, m.line_message_id, m.direction, m.type, m.text, m.sent_at.toISOString(),
+      m.channel ?? "line", m.staff_id ?? null, m.staff_name ?? null, m.status ?? "sent", m.error ?? null],
   );
   return row?.id ?? null;
 }
@@ -261,6 +270,7 @@ export async function recentMessages(db: Db, leadId: number, limit = 30): Promis
   const rows = await many<MsgForBrain>(
     db,
     `select m.id, m.direction, m.type, m.text, m.media_id, m.sent_at, m.analysed,
+            m.channel, m.staff_name, m.status,
             md.category as media_category, md.caption as media_caption
      from sidecar.messages m left join sidecar.media md on md.id = m.media_id
      where m.lead_id = $1 order by m.id desc limit $2`,
@@ -274,6 +284,193 @@ export async function markAnalysed(db: Db, leadId: number, upToMessageId: number
     `update sidecar.messages set analysed = true where lead_id = $1 and id <= $2 and not analysed`,
     [leadId, upToMessageId],
   );
+}
+
+// Remembers which channel account belongs to which card. Safe to call again.
+export async function addIdentity(db: Db, leadId: number, channel: string, externalId: string): Promise<void> {
+  await db.query(
+    `insert into sidecar.channel_identities (lead_id, channel, external_id) values ($1, $2, $3)
+     on conflict (channel, external_id) do nothing`,
+    [leadId, channel, externalId],
+  );
+}
+
+// ---- takeover ----
+
+// First staff member to claim an open takeover owns it. False when someone else already has.
+export async function claimTakeover(db: Db, leadId: number, staffId: number, now: Date): Promise<boolean> {
+  const row = await one(
+    db,
+    `update sidecar.leads set takeover_by = $2, takeover_taken_at = $3::timestamptz,
+            assignee_id = coalesce(assignee_id, $2), updated_at = $3::timestamptz
+      where id = $1 and takeover_at is not null and (takeover_by is null or takeover_by = $2) returning id`,
+    [leadId, staffId, now.toISOString()],
+  );
+  return row !== null;
+}
+
+export async function clearTakeover(db: Db, leadId: number, now: Date): Promise<void> {
+  await db.query(
+    `update sidecar.leads set takeover_at = null, takeover_reason = null, takeover_question = null,
+            takeover_by = null, takeover_taken_at = null, takeover_reminded_at = null, updated_at = $2::timestamptz
+      where id = $1 and takeover_at is not null`,
+    [leadId, now.toISOString()],
+  );
+}
+
+export interface WaitingTakeover {
+  id: number; display_name: string | null; full_name: string | null; takeover_question: string | null;
+}
+
+// Takeovers nobody claimed within `minutes`. Each is returned once.
+export function claimTakeoverReminders(db: Db, now: Date, minutes: number, limit = 20) {
+  return many<WaitingTakeover>(
+    db,
+    `update sidecar.leads set takeover_reminded_at = $1::timestamptz
+      where id in (
+        select id from sidecar.leads
+         where takeover_at is not null and takeover_by is null and takeover_reminded_at is null
+           and takeover_at <= $1::timestamptz - ($2::int * interval '1 minute')
+         order by takeover_at limit $3)
+      returning id, display_name, full_name, takeover_question`,
+    [now.toISOString(), minutes, limit],
+  );
+}
+
+// ---- training log (what customers ask) ----
+
+const TOPIC_COLS = `id, lead_id, channel, topic, question, reason, status, answer, answered_by, answered_at,
+  approved_by, approved_at, created_at, updated_at, rev`;
+
+export interface NewTopic {
+  lead_id: number; message_id: number; channel: string; topic: string | null; question: string;
+  reason: string | null; status: TopicStatus;
+}
+
+// One row per customer message that held a question. Null when that message already has one.
+export function insertTopic(db: Db, t: NewTopic, now: Date) {
+  return one<Topic>(
+    db,
+    `insert into sidecar.chat_topics (lead_id, message_id, channel, topic, question, reason, status, created_at, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $8::timestamptz)
+     on conflict (lead_id, message_id) do nothing returning ${TOPIC_COLS}`,
+    [t.lead_id, t.message_id, t.channel, t.topic, t.question, t.reason, t.status, now.toISOString()],
+  );
+}
+
+// The admin's real reply becomes the answer of every question of this lead that was waiting for one.
+export function answerWaitingTopics(db: Db, leadId: number, answer: string, by: string, now: Date) {
+  return many<Topic>(
+    db,
+    `update sidecar.chat_topics set answer = $2, answered_by = $3, answered_at = $4::timestamptz,
+            status = 'answered', updated_at = $4::timestamptz, rev = rev + 1
+      where lead_id = $1 and status = 'waiting' returning ${TOPIC_COLS}`,
+    [leadId, answer, by, now.toISOString()],
+  );
+}
+
+export function topicById(db: Db, id: number) {
+  return one<Topic>(db, `select ${TOPIC_COLS} from sidecar.chat_topics where id = $1`, [id]);
+}
+
+export function listTopics(db: Db, opts: { status?: TopicStatus; limit: number; offset: number }) {
+  const params: unknown[] = [opts.limit, opts.offset];
+  let where = "";
+  if (opts.status) { params.push(opts.status); where = `where status = $3`; }
+  return many<Topic>(
+    db, `select ${TOPIC_COLS} from sidecar.chat_topics ${where} order by id desc limit $1 offset $2`, params,
+  );
+}
+
+export async function topicCounts(db: Db): Promise<Record<string, number>> {
+  const rows = await many<{ status: string; n: number }>(
+    db, `select status, count(*)::int as n from sidecar.chat_topics group by status`,
+  );
+  return Object.fromEntries(rows.map((r) => [r.status, r.n]));
+}
+
+export function reviewTopic(
+  db: Db, id: number, patch: { status?: TopicStatus; answer?: string | null; topic?: string | null }, by: string, now: Date,
+) {
+  const sets: string[] = [`updated_at = $2::timestamptz`, `rev = rev + 1`];
+  const params: unknown[] = [id, now.toISOString()];
+  if (patch.answer !== undefined) { params.push(patch.answer); sets.push(`answer = $${params.length}`); }
+  if (patch.topic !== undefined) { params.push(patch.topic); sets.push(`topic = $${params.length}`); }
+  if (patch.status !== undefined) {
+    params.push(patch.status); sets.push(`status = $${params.length}`);
+    if (patch.status === "approved") {
+      params.push(by);
+      sets.push(`approved_by = $${params.length}`, `approved_at = $2::timestamptz`);
+    } else {
+      sets.push(`approved_by = null`, `approved_at = null`);
+    }
+  }
+  return one<Topic>(db, `update sidecar.chat_topics set ${sets.join(", ")} where id = $1 returning ${TOPIC_COLS}`, params);
+}
+
+// Approved answers, newest first: the rules the AI may draft from.
+export function approvedAnswers(db: Db, limit = 80) {
+  return many<{ question: string; answer: string }>(
+    db,
+    `select question, answer from sidecar.chat_topics
+      where status = 'approved' and answer is not null order by approved_at desc nulls last, id desc limit $1`,
+    [limit],
+  );
+}
+
+export interface PopularTopic { topic: string; asked: number; example: string; handed_off: number; approved: number; }
+
+export function popularTopics(db: Db, now: Date, days: number, limit = 20) {
+  return many<PopularTopic>(
+    db,
+    `select coalesce(nullif(topic, ''), 'อื่น ๆ') as topic, count(*)::int as asked,
+            (array_agg(question order by id desc))[1] as example,
+            count(*) filter (where reason is not null)::int as handed_off,
+            count(*) filter (where status = 'approved')::int as approved
+       from sidecar.chat_topics
+      where created_at > $1::timestamptz - ($2::int * interval '1 day')
+      group by 1 order by asked desc, topic limit $3`,
+    [now.toISOString(), days, limit],
+  );
+}
+
+export type SyncTarget = "sheets" | "lark";
+
+// Rows a copy has not received in their current state. `target` is a fixed word, never user input.
+export function topicsToSync(db: Db, target: SyncTarget, limit = 25) {
+  const col = target === "sheets" ? "sheets_rev" : "lark_rev";
+  return many<Topic & { rev: number }>(
+    db, `select ${TOPIC_COLS} from sidecar.chat_topics where ${col} < rev order by id limit $1`, [limit],
+  );
+}
+
+// `rev` is the one that was sent: a change made meanwhile keeps the row due.
+export async function markTopicSynced(db: Db, target: SyncTarget, id: number, rev: number): Promise<void> {
+  const col = target === "sheets" ? "sheets_rev" : "lark_rev";
+  await db.query(`update sidecar.chat_topics set ${col} = $2, sync_error = null where id = $1`, [id, rev]);
+}
+
+export async function markTopicSyncError(db: Db, id: number, error: string): Promise<void> {
+  await db.query(`update sidecar.chat_topics set sync_error = $2 where id = $1`, [id, error.slice(0, 300)]);
+}
+
+export async function putSettingValue(db: Db, key: string, value: string): Promise<void> {
+  await db.query(
+    `insert into sidecar.settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value`,
+    [key, value],
+  );
+}
+
+// Messages staff sent from the app in the current Bangkok month (each counts toward the OA's quota).
+export async function sentThisMonth(db: Db, now: Date): Promise<number> {
+  const row = await one<{ n: number }>(
+    db,
+    `select count(*)::int as n from sidecar.messages
+      where direction = 'out' and status = 'sent' and channel = 'line'
+        and sent_at >= date_trunc('month', $1::timestamptz at time zone 'Asia/Bangkok') at time zone 'Asia/Bangkok'`,
+    [now.toISOString()],
+  );
+  return row?.n ?? 0;
 }
 
 // ---- notes ----

@@ -362,3 +362,36 @@ regardless of case; one made from a Thai name is `staff<id>`.
 Telegram bot: `/adduser <name> [@username]` (admin) creates an agent with a username and password and replies
 with a message to forward; `/resetpw <name>` (admin) issues a new password; `/password` gives anyone linked a
 new password of their own, in their own chat.
+
+## Reply from the page, takeover and the training log (v0.8)
+
+Migration `20261217000000_sidecar_omnichannel.sql` (additive). `messages` gains `channel`, `staff_id`,
+`staff_name`, `status` (`sent` | `failed`) and `error`; `leads` gains the `takeover_*` columns;
+`channel_identities (lead_id, channel, external_id)` maps one lead to its id on each channel (LINE rows are
+backfilled; Messenger, Instagram and TikTok use the same table later); `chat_topics` is the training log.
+
+| Route | Who | Body | Returns |
+|---|---|---|---|
+| `POST /api/leads/:id/messages` | signed in | `{ text }` | the lead bundle; pushes the text to the customer on LINE, stores it as an `out` message with the staff name, clears the draft and the takeover, fills the waiting training rows. 502 `send_failed` when LINE refuses (the failed message is kept and shown) |
+| `POST /api/leads/:id/takeover` | signed in | | the lead bundle; the first person to call it owns the takeover |
+| `GET /api/leads?takeover=1` | signed in | | only leads waiting for a person, unclaimed first; every list answer carries `takeover_count` |
+| `GET /api/admin/training?status=&limit=&offset=` | admin | | `{ topics, counts, popular, settings, line_sent_month, labels }` |
+| `PATCH /api/admin/training/:id` | admin | any of `{ status: approved｜rejected｜answered, answer, topic }` | `{ topic }` |
+| `PUT /api/admin/training/settings` | admin | any of `{ sheets_url, lark_url, remind_minutes }` | `{ settings }` with `sync_key` |
+| `POST /hooks/training` | the Sheet, by key | `{ key, id, status, answer?, by? }` | `{ topic }`; `key` is the `training_sync_key` setting |
+
+A push counts toward the LINE OA monthly message quota; `line_sent_month` is the count sent from the app.
+
+**Takeover** (profiles with `takeover: true`; real estate only). The analysis returns `handoff`
+(`none` | `not_in_rules` | `needs_human` | `unclear`), `question` and `topic`. When `handoff` is not `none`
+the agent writes no draft and nothing is sent to the customer, the lead is marked `takeover_at`, staff are
+alerted (Telegram / LINE, once per message) and a `chat_topics` row is opened as `waiting`. Questions the
+agent could draft are logged as `ai_drafted`. `/cron/follow-ups` reminds again when nobody has claimed a
+takeover after `takeover_remind_minutes` (default 10; the cron runs every 15 minutes, so 10–25 in practice).
+
+**Training log.** When a person replies, the waiting rows of that lead take the reply as `answer`
+(`answered`). An admin approves or rejects; approved answers are given to the agent as reference answers on
+later analyses. Each change bumps `rev`; rows whose `rev` is ahead of `sheets_rev` / `lark_rev` are posted as
+JSON to the two webhook URLs (`{ source, key, shop, row }`), in parallel, after the change and again on every
+cron run until the endpoint answers 2xx. Phone numbers, e-mail addresses and long digit runs are masked in
+the copies. Supabase stays the source of truth; the Sheet and Lark are copies. Setup: `docs/training-log-setup.md`.

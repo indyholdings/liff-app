@@ -352,7 +352,8 @@ try {
   await mintRow.click();
   await mob.locator('[data-sc="lead-page"] [data-sc="lead-name"]').waitFor();
   assert(await mob.locator('.sc-btn.sc-primary:visible').count() === 1, 'one primary button on the mobile lead view');
-  assert(await mob.locator('.sc-btn.sc-primary:visible').getAttribute('data-sc') === 'reply-copy', 'without a chat box to fill, copying the draft is the primary action');
+  assert(await mob.locator('.sc-btn.sc-primary:visible').getAttribute('data-sc') === 'reply-use', 'on the staff page the draft goes into the reply box: "use this draft" is the primary action');
+  assert(await mob.locator('[data-sc="reply-send"]').isDisabled(), 'nothing typed yet, so the send button is off');
   assert(await mob.locator('[data-sc="lead-page"] .sc-ident [data-sc="back"]').count() === 1 && await mob.locator('[data-sc="back"]').count() === 1, 'the identity bar carries the one back button');
   assert((await shownPanels(mob)).join() === 'overview', 'mobile lead view opens on the overview');
   await settle(mob);

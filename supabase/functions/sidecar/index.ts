@@ -344,6 +344,17 @@ const deps: Deps = {
     const guarded = promise.catch((err) => console.error("[sidecar] background task failed", err));
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(guarded);
   },
+  // Training-log copies (Google Sheets through Apps Script, Lark Base through its webhook).
+  // Apps Script answers a POST with a redirect to the result, which fetch follows.
+  async post(url, body) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 120)}`);
+  },
   now: () => new Date(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   missing: [...REQUIRED],

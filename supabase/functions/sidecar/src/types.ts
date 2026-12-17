@@ -1,6 +1,6 @@
 // Shared shapes. Mirrors docs/sidecar-contract.md.
 
-export const VERSION = "0.7.0";
+export const VERSION = "0.8.0";
 
 export const STAGES = [
   "new", "interested", "quoted", "awaiting_payment", "paid", "booked", "won", "lost", "spam",
@@ -21,6 +21,13 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export const PAYMENT_METHODS = ["transfer", "cod", "installment"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+// Why the agent hands a question to a person instead of drafting a reply.
+export const HANDOFF_REASONS = ["not_in_rules", "needs_human", "unclear"] as const;
+export type HandoffReason = (typeof HANDOFF_REASONS)[number];
+
+export const TOPIC_STATUSES = ["ai_drafted", "waiting", "answered", "approved", "rejected"] as const;
+export type TopicStatus = (typeof TOPIC_STATUSES)[number];
+
 // Identity fields a staff edit locks against the agent.
 export const LOCKABLE_FIELDS = ["full_name", "phone", "address", "postcode", "stage"] as const;
 
@@ -37,6 +44,8 @@ export interface DetailField {
 // What GET /api/config returns: how this deployment's kind of business names things.
 export interface ProfileConfig {
   profile: ProfileName;
+  // The AI hands questions it cannot answer to a person, and keeps the training log.
+  takeover: boolean;
   stages: { key: Stage; label: string }[];
   detail_fields: DetailField[];
   media_categories: { key: MediaCategory; label: string }[];
@@ -57,6 +66,9 @@ export interface Lead {
   ai_summary: string | null; next_action: string | null; suggested_reply: string | null;
   follow_up_at: string | Date | null; locked_fields: string[];
   last_message_at: string | Date | null; last_message_preview: string | null;
+  // Set while the AI could not answer and a person has to. Cleared when staff reply from the app.
+  takeover_at: string | Date | null; takeover_reason: HandoffReason | null; takeover_question: string | null;
+  takeover_by: number | null; takeover_by_name: string | null; takeover_taken_at: string | Date | null;
   created_at: string | Date; updated_at: string | Date;
 }
 
@@ -91,6 +103,16 @@ export interface Product { id: number; sku: string | null; name: string; price: 
 export interface Msg {
   id: number; direction: "in" | "out"; type: "text" | "image" | "sticker" | "other";
   text: string | null; media_id: number | null; sent_at: string | Date;
+  channel: string; staff_name: string | null; status: "sent" | "failed";
+}
+
+// One question a customer asked, for the training log and the popular-questions report.
+export interface Topic {
+  id: number; lead_id: number | null; channel: string; topic: string | null; question: string;
+  reason: HandoffReason | null; status: TopicStatus;
+  answer: string | null; answered_by: string | null; answered_at: string | Date | null;
+  approved_by: string | null; approved_at: string | Date | null;
+  created_at: string | Date; updated_at: string | Date;
 }
 
 // notify_linked / telegram_linked: where this person gets alerts (only on /api/me).
@@ -115,6 +137,11 @@ export interface ConversationInput {
     interests: string[]; ai_summary: string | null;
     details?: Record<string, string>;
   };
+  // True in deployments that use takeover: the brain then also says what was asked
+  // and whether a person has to answer.
+  handoff?: boolean;
+  // Answers an admin approved in the training log. The brain may draft from these.
+  approved_answers?: { question: string; answer: string }[];
   // Oldest first. `is_new` marks what arrived since the last analysis.
   messages: { direction: "in" | "out"; type: string; text: string | null; sent_at: string; is_new: boolean }[];
   now: string;
@@ -129,6 +156,12 @@ export interface Analysis {
   follow_up_hours: number | null;
   // Only in profiles that have detail fields.
   details?: Record<string, string | null>;
+  // What the customer last asked, restated without personal data; null when the
+  // new messages hold no question (a greeting, thanks, a sticker).
+  question?: string | null;
+  topic?: string | null;
+  // Set when a person has to answer. The draft reply is then left empty.
+  handoff?: HandoffReason | null;
 }
 
 export interface ImageInput { bytes: Uint8Array; contentType: string; shop_name: string; profile?: ProfileName; }
@@ -162,6 +195,9 @@ export interface Deps {
     // The staff web app; alerts link to it with ?lead=<id>.
     APP_URL?: string;
   };
+  // POSTs JSON to a webhook (the training log's Google Sheets and Lark copies).
+  // Absent means the copies are off; Supabase stays the source of truth.
+  post?(url: string, body: unknown): Promise<void>;
   line: {
     getProfile(userId: string): Promise<{ displayName: string; pictureUrl?: string } | null>;
     getContent(messageId: string): Promise<{ bytes: Uint8Array; contentType: string }>;

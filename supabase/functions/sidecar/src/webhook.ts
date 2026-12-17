@@ -81,6 +81,7 @@ async function linkStaffAlerts(deps: Deps, event: LineEvent, userId: string): Pr
 async function storeEvent(deps: Deps, event: LineEvent, userId: string, destination: string | null): Promise<void> {
   const lead = await repo.upsertLeadByLineUser(deps.db, userId, destination);
   if (lead.inserted || !lead.display_name) deps.defer(fillProfile(deps, lead.id, userId));
+  if (lead.inserted) await repo.addIdentity(deps.db, lead.id, "line", userId);
   if (event.type !== "message" || !event.message) return;
 
   const kind = event.message.type;

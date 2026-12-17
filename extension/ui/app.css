@@ -417,6 +417,30 @@ textarea.sc-pinput { resize: none; overflow: hidden; line-height: 1.45; min-heig
 .sc-msg { max-width: 86%; padding: 6px 11px; border-radius: 14px 14px 14px 4px; background: var(--soft); align-self: flex-start; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sc-msg.sc-out { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--tint); }
 .sc-msg time { display: block; font-size: 12px; color: var(--faint); }
+.sc-msg.sc-failed { background: var(--danger-soft); }
+.sc-msg.sc-failed time { color: var(--danger); font-weight: 600; }
+
+/* reply box under the conversation */
+.sc-reply { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+.sc-reply textarea { min-height: 56px; resize: vertical; }
+/* Always on screen, so the resting (nothing typed) state keeps readable text instead of fading. */
+.sc-reply .sc-btn:disabled { opacity: 1; color: var(--muted); }
+.sc-reply-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+/* takeover: the AI could not answer, a person has to */
+.sc-takeover { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+.sc-takeover-title { font-weight: 700; font-size: 14px; }
+.sc-takeover-q { color: var(--ink); overflow-wrap: anywhere; }
+.sc-tag.sc-takeover-tag { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+
+/* training log (settings) */
+/* One column that can shrink: the filter row scrolls sideways instead of widening the card. */
+[data-sc="training"], [data-sc="training"] .sc-stack { grid-template-columns: minmax(0, 1fr); }
+.sc-topics { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.sc-topic { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.sc-topic-q { font-weight: 600; overflow-wrap: anywhere; }
+.sc-tag.sc-topic-waiting, .sc-tag.sc-topic-answered { background: var(--warn-soft); color: var(--warn); }
+.sc-tag.sc-topic-approved { background: var(--tint); }
 
 /* ---------- order ---------- */
 .sc-search { position: relative; }

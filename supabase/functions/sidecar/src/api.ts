@@ -1,16 +1,17 @@
 // Staff API. Every route needs a staff token (or a LIFF id token bound to a
 // staff row), except minting a token, which needs the admin key.
 
-import type { Deps, Lead, Order, Staff, Stage } from "./types.ts";
+import type { Deps, Lead, Order, Staff, Stage, TopicStatus } from "./types.ts";
 import {
-  LOCKABLE_FIELDS, MEDIA_CATEGORIES, ORDER_STATUSES, PAYMENT_METHODS, STAGES,
+  LOCKABLE_FIELDS, MEDIA_CATEGORIES, ORDER_STATUSES, PAYMENT_METHODS, STAGES, TOPIC_STATUSES,
 } from "./types.ts";
 import * as repo from "./repo.ts";
 import { analyseLead, analyseLeadsWithoutCard } from "./agent.ts";
 import { buildOrderSummary } from "./summary.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
 import { usageReport } from "./usage.ts";
-import { appUrl } from "./notify.ts";
+import { appUrl, DEFAULT_REMIND_MINUTES, remindMinutes } from "./notify.ts";
+import { httpsUrl, REASON_LABELS, STATUS_LABELS, SYNC_SETTINGS, syncTopics } from "./training.ts";
 import { credentialsText, hashPassword, issueCredentials, login, verifyPassword } from "./auth.ts";
 import {
   badRequest, cleanText, HttpError, isoOrNull, normalizePhone, notFound, ok, randomToken,
@@ -90,6 +91,7 @@ async function bundle(deps: Deps, lead: Lead, match: "chat_id" | "id") {
     lead, match, candidates: [], notes, media, order: publicOrder(order),
     messages: messages.map((m) => ({
       id: m.id, direction: m.direction, type: m.type, text: m.text, media_id: m.media_id, sent_at: m.sent_at,
+      channel: m.channel ?? "line", staff_name: m.staff_name ?? null, status: m.status ?? "sent",
     })),
     same_phone: samePhone,
   };
@@ -116,6 +118,7 @@ const leadsList: Handler = async ({ url, deps }) => {
     stage: stage as Stage | undefined,
     q: url.searchParams.get("q")?.trim() || undefined,
     due: url.searchParams.get("due") === "1",
+    takeover: url.searchParams.get("takeover") === "1",
     limit, offset, now: deps.now(),
   });
   return ok(result);
@@ -230,6 +233,54 @@ const leadLinkChat: Handler = async ({ deps, params, body }) => {
 const leadAnalyze: Handler = async ({ deps, params }) => {
   const lead = await requireLead(deps, intParam(params[0]));
   await analyseLead(deps, lead.id);
+  return ok(await bundle(deps, (await repo.leadById(deps.db, lead.id))!, "id"));
+};
+
+// ---- replying from the app, and takeover ----
+
+function sentPreview(text: string): string {
+  return ("↩ " + text.replace(/\s+/g, " ")).slice(0, 80);
+}
+
+// Sends a text to the customer on LINE and keeps it in the conversation with the
+// sender's name. A push counts toward the OA's monthly message quota. The send is
+// the admin's real answer, so it closes the takeover and fills the training log.
+const messageSend: Handler = async ({ deps, params, body, staff }) => {
+  const lead = await requireLead(deps, intParam(params[0]));
+  const text = cleanText(body.text, 5000);
+  if (!text) throw badRequest("พิมพ์ข้อความก่อนส่ง");
+  const push = deps.line.push;
+  if (!push || deps.missing?.length) throw new HttpError("not_configured", "ยังไม่ได้เชื่อม LINE OA จึงส่งข้อความไม่ได้");
+  const now = deps.now();
+  const message = { lead_id: lead.id, line_message_id: null, direction: "out" as const, type: "text" as const, text, sent_at: now,
+    channel: "line", staff_id: staff.id, staff_name: staff.name };
+  try {
+    await push(lead.line_user_id, text);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    await repo.insertMessage(deps.db, { ...message, status: "failed", error: detail.slice(0, 300) });
+    const quota = /\b429\b/.test(detail);
+    throw new HttpError("send_failed", quota
+      ? "LINE ไม่รับข้อความ: โควตาข้อความของ OA เดือนนี้หมดแล้ว ข้อความยังไม่ถึงลูกค้า"
+      : "ส่งไม่สำเร็จ ข้อความยังไม่ถึงลูกค้า ลองส่งอีกครั้ง หรือตอบใน LINE OA แทน");
+  }
+  await repo.insertMessage(deps.db, message);
+  await repo.updateLead(deps.db, lead.id, {
+    last_message_at: now.toISOString(), last_message_preview: sentPreview(text), suggested_reply: null,
+  }, now);
+  await repo.clearTakeover(deps.db, lead.id, now);
+  const answered = await repo.answerWaitingTopics(deps.db, lead.id, text, staff.name, now);
+  if (answered.length) deps.defer(syncTopics(deps));
+  return ok(await bundle(deps, (await repo.leadById(deps.db, lead.id))!, "id"));
+};
+
+// "รับเรื่อง": the first staff member to press it owns the takeover.
+const takeoverClaim: Handler = async ({ deps, params, staff }) => {
+  const lead = await requireLead(deps, intParam(params[0]));
+  if (!lead.takeover_at) throw badRequest("แชทนี้ไม่ได้รอ Takeover แล้ว");
+  if (!(await repo.claimTakeover(deps.db, lead.id, staff.id, deps.now()))) {
+    throw badRequest(`คุณ${lead.takeover_by_name ?? "คนอื่น"}รับเรื่องนี้ไปแล้ว`);
+  }
   return ok(await bundle(deps, (await repo.leadById(deps.db, lead.id))!, "id"));
 };
 
@@ -492,6 +543,94 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
   return ok({ saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot });
 };
 
+// ---- training log (admin) ----
+
+async function trainingSettings(deps: Deps) {
+  const [sheets, lark, key, minutes] = await Promise.all([
+    repo.getSettingValue(deps.db, SYNC_SETTINGS.sheets), repo.getSettingValue(deps.db, SYNC_SETTINGS.lark),
+    repo.getSettingValue(deps.db, "training_sync_key"), remindMinutes(deps),
+  ]);
+  return { sheets_url: sheets ?? "", lark_url: lark ?? "", sync_key: key ?? "", remind_minutes: minutes, sync_available: !!deps.post };
+}
+
+const trainingGet: Handler = async ({ deps, staff, url }) => {
+  requireAdmin(staff);
+  const status = url.searchParams.get("status") || undefined;
+  if (status && !(TOPIC_STATUSES as readonly string[]).includes(status)) throw badRequest("Unknown status");
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 50, 1), 200);
+  const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
+  const [topics, counts, popular, settings, sent] = await Promise.all([
+    repo.listTopics(deps.db, { status: status as TopicStatus | undefined, limit, offset }),
+    repo.topicCounts(deps.db), repo.popularTopics(deps.db, deps.now(), 30),
+    trainingSettings(deps), repo.sentThisMonth(deps.db, deps.now()),
+  ]);
+  return ok({
+    topics, counts, popular, settings, line_sent_month: sent,
+    labels: { reasons: REASON_LABELS, statuses: STATUS_LABELS },
+  });
+};
+
+async function reviewTopic(deps: Deps, id: number, body: Record<string, unknown>, by: string) {
+  const topic = await repo.topicById(deps.db, id);
+  if (!topic) throw notFound("ไม่พบรายการนี้ในสมุดฝึก");
+  const patch: Parameters<typeof repo.reviewTopic>[2] = {};
+  if (body.answer !== undefined) patch.answer = cleanText(body.answer, 5000);
+  if (body.topic !== undefined) patch.topic = cleanText(body.topic, 60);
+  if (body.status !== undefined) {
+    if (body.status !== "approved" && body.status !== "rejected" && body.status !== "answered") {
+      throw badRequest("status ต้องเป็น approved, rejected หรือ answered");
+    }
+    patch.status = body.status;
+  }
+  const answer = patch.answer !== undefined ? patch.answer : topic.answer;
+  if (patch.status === "approved" && !answer) throw badRequest("ยังไม่มีคำตอบให้อนุมัติ ใส่คำตอบก่อน");
+  const row = await repo.reviewTopic(deps.db, id, patch, by, deps.now());
+  deps.defer(syncTopics(deps));
+  return row;
+}
+
+const trainingPatch: Handler = async ({ deps, staff, params, body }) => {
+  requireAdmin(staff);
+  return ok({ topic: await reviewTopic(deps, intParam(params[0]), body, staff.name) });
+};
+
+const trainingSettingsPut: Handler = async ({ deps, staff, body }) => {
+  requireAdmin(staff);
+  for (const [field, key] of [["sheets_url", SYNC_SETTINGS.sheets], ["lark_url", SYNC_SETTINGS.lark]] as const) {
+    const raw = body[field];
+    if (raw === undefined) continue;
+    if (raw === null || raw === "") { await repo.putSettingValue(deps.db, key, ""); continue; }
+    const url = typeof raw === "string" ? httpsUrl(raw.trim()) : null;
+    if (!url || url.length > 1000) throw badRequest("ลิงก์ต้องขึ้นต้นด้วย https://");
+    await repo.putSettingValue(deps.db, key, url);
+  }
+  if (body.remind_minutes !== undefined) {
+    const n = Number(body.remind_minutes);
+    if (!Number.isInteger(n) || n < 1 || n > 1440) throw badRequest(`เวลาเตือนซ้ำต้องเป็นจำนวนนาที 1 ถึง 1440 (ค่าเริ่มต้น ${DEFAULT_REMIND_MINUTES})`);
+    await repo.putSettingValue(deps.db, "takeover_remind_minutes", String(n));
+  }
+  // The key the copies carry, and that a sheet sends back when it approves an answer.
+  if (!(await repo.getSettingValue(deps.db, "training_sync_key"))) {
+    await repo.putSettingValue(deps.db, "training_sync_key", randomToken());
+  }
+  // A copy that was just connected receives everything logged so far.
+  deps.defer(syncTopics(deps));
+  return ok({ settings: await trainingSettings(deps) });
+};
+
+// Called by the Google Sheet when the approver ticks a row: { key, id, status, answer? }.
+export async function handleTrainingHook(req: Request, deps: Deps): Promise<Response> {
+  const body = await readBody(req);
+  const key = await repo.getSettingValue(deps.db, "training_sync_key");
+  if (!key || typeof body.key !== "string" || !timingSafeEqual(body.key, key)) {
+    throw new HttpError("unauthorized", "Invalid key");
+  }
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id <= 0) throw badRequest("Invalid id");
+  const by = cleanText(body.by, 60) ?? "Google Sheets";
+  return ok({ topic: await reviewTopic(deps, id, { status: body.status, answer: body.answer }, by) });
+}
+
 // ---- AI cost (admin) ----
 
 const usageGet: Handler = async ({ deps, staff, url }) => {
@@ -650,6 +789,9 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["PUT", /^\/api\/me\/password$/, changeOwnPassword],
   ["GET", /^\/api\/admin\/usage$/, usageGet],
   ["PUT", /^\/api\/admin\/usage-rate$/, usageRate],
+  ["GET", /^\/api\/admin\/training$/, trainingGet],
+  ["PUT", /^\/api\/admin\/training\/settings$/, trainingSettingsPut],
+  ["PATCH", /^\/api\/admin\/training\/(\d+)$/, trainingPatch],
   ["GET", /^\/api\/admin\/secrets$/, secretsGet],
   ["PUT", /^\/api\/admin\/secrets$/, secretsPut],
   ["GET", /^\/api\/leads$/, leadsList],
@@ -658,6 +800,8 @@ const ROUTES: [string, RegExp, Handler][] = [
   ["PATCH", /^\/api\/leads\/(\d+)$/, leadPatch],
   ["POST", /^\/api\/leads\/(\d+)\/link-chat$/, leadLinkChat],
   ["POST", /^\/api\/leads\/(\d+)\/analyze$/, leadAnalyze],
+  ["POST", /^\/api\/leads\/(\d+)\/messages$/, messageSend],
+  ["POST", /^\/api\/leads\/(\d+)\/takeover$/, takeoverClaim],
   ["POST", /^\/api\/leads\/(\d+)\/notes$/, noteAdd],
   ["DELETE", /^\/api\/notes\/(\d+)$/, noteDelete],
   ["PATCH", /^\/api\/media\/(\d+)$/, mediaPatch],

@@ -3,11 +3,12 @@
 // background (deps.defer); a failure is logged and leaves the lead untouched.
 
 import type { Analysis, ConversationInput, Deps, Lead, SlipInfo, Stage } from "./types.ts";
-import { AGENT_STAGES } from "./types.ts";
+import { AGENT_STAGES, HANDOFF_REASONS } from "./types.ts";
 import * as repo from "./repo.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
 import { cleanText, formatMoney, isoOrNull, logError, normalizePhone, uniqueStrings } from "./util.ts";
-import { leadLabel, newLeadText, notifyStaff, slipText } from "./notify.ts";
+import { leadLabel, newLeadText, notifyStaff, slipText, takeoverText } from "./notify.ts";
+import { REASON_LABELS, syncTopics } from "./training.ts";
 
 const CLAIM_RETRY_MS = 3000;
 const CLAIM_ATTEMPTS = 20;
@@ -62,7 +63,9 @@ export async function analyseLead(deps: Deps, leadId: number): Promise<void> {
   if (!lead) return;
   const messages = await repo.recentMessages(deps.db, leadId, 30);
   if (!messages.length) return;
-  const [products, settings] = await Promise.all([repo.listProducts(deps.db), repo.getSettings(deps.db)]);
+  const [products, settings, approved] = await Promise.all([
+    repo.listProducts(deps.db), repo.getSettings(deps.db), repo.approvedAnswers(deps.db),
+  ]);
 
   const profile = getProfile(deps.env.PROFILE);
   const input: ConversationInput = {
@@ -75,6 +78,8 @@ export async function analyseLead(deps: Deps, leadId: number): Promise<void> {
       address: lead.address, postcode: lead.postcode, stage: lead.stage,
       interests: lead.interests, ai_summary: lead.ai_summary, details: lead.details ?? {},
     },
+    handoff: profile.takeover,
+    approved_answers: profile.takeover ? approved : [],
     messages: messages.map((m) => ({
       direction: m.direction, type: m.type, text: describeForBrain(m),
       sent_at: isoOrNull(m.sent_at) ?? "", is_new: !m.analysed,
@@ -83,7 +88,11 @@ export async function analyseLead(deps: Deps, leadId: number): Promise<void> {
   };
 
   const analysis = await deps.brain.analyzeConversation(input);
-  await applyAnalysis(deps, lead, analysis);
+  // A question counts once: only when the conversation ends on a customer message
+  // this analysis is the first to read. Staff may already have answered otherwise.
+  const last = messages[messages.length - 1];
+  const asked = last.direction === "in" && !last.analysed ? last : null;
+  await applyAnalysis(deps, lead, analysis, asked);
   await repo.markAnalysed(deps.db, leadId, messages[messages.length - 1].id);
 }
 
@@ -107,7 +116,7 @@ export async function analyseLeadsWithoutCard(deps: Deps, limit = 20): Promise<n
 
 const FUNNEL: Stage[] = [...AGENT_STAGES];
 
-async function applyAnalysis(deps: Deps, lead: Lead, a: Analysis): Promise<void> {
+async function applyAnalysis(deps: Deps, lead: Lead, a: Analysis, asked: repo.MsgForBrain | null = null): Promise<void> {
   const now = deps.now();
   const locked = new Set(lead.locked_fields);
   const patch: Record<string, unknown> = {};
@@ -151,6 +160,21 @@ async function applyAnalysis(deps: Deps, lead: Lead, a: Analysis): Promise<void>
   patch.next_action = cleanText(a.next_action, 500);
   patch.suggested_reply = cleanText(a.suggested_reply, 2000);
 
+  // The AI cannot answer: no draft, and a person is asked to take the chat over.
+  // Nothing is sent to the customer. One open takeover per lead; a second question
+  // while it is open is logged but does not alert again.
+  const handoff = asked && a.stage !== "spam" && (HANDOFF_REASONS as readonly string[]).includes(a.handoff as string)
+    ? a.handoff!
+    : null;
+  const question = asked ? cleanText(a.question, 500) : null;
+  const opensTakeover = !!handoff && !lead.takeover_at;
+  if (handoff) patch.suggested_reply = null;
+  if (opensTakeover) {
+    patch.takeover_at = now.toISOString();
+    patch.takeover_reason = handoff;
+    patch.takeover_question = question ?? cleanText(asked!.text, 500);
+  }
+
   if (typeof a.follow_up_hours === "number" && a.follow_up_hours > 0) {
     patch.follow_up_at = new Date(now.getTime() + Math.min(a.follow_up_hours, 24 * 60) * 3_600_000).toISOString();
   } else {
@@ -172,6 +196,24 @@ async function applyAnalysis(deps: Deps, lead: Lead, a: Analysis): Promise<void>
       key: `new:${lead.id}`, leadId: lead.id, assigneeId: lead.assignee_id,
       text: newLeadText(name, summary, cleanText(a.next_action, 500)),
     });
+  }
+
+  if (opensTakeover) {
+    await notifyStaff(deps, {
+      key: `takeover:${lead.id}:${asked!.id}`, leadId: lead.id, assigneeId: lead.assignee_id,
+      text: takeoverText(cleanText(a.full_name, 200) || leadLabel(lead), REASON_LABELS[handoff!], question ?? cleanText(asked!.text, 300)),
+    });
+  }
+
+  // Every question goes in the training log, answered by the AI or not.
+  const logged = question ?? (handoff ? cleanText(asked!.text, 500) : null);
+  if (asked && logged && a.stage !== "spam") {
+    const row = await repo.insertTopic(deps.db, {
+      lead_id: lead.id, message_id: asked.id, channel: asked.channel ?? "line",
+      topic: cleanText(a.topic, 60), question: logged, reason: handoff,
+      status: handoff ? "waiting" : "ai_drafted",
+    }, now);
+    if (row) deps.defer(syncTopics(deps));
   }
 
   await suggestOrder(deps, lead.id, a);

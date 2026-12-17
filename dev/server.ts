@@ -168,7 +168,22 @@ function fakeEstateAnalysis(input: ConversationInput): Analysis {
     details: {
       role, intent, budget, location, unit_type: unitType, move_in: moveIn, property_code: code,
     },
+    ...fakeHandoff(input),
   };
+}
+
+// Takeover in the demo: bargaining and appointment changes need a person, facts the
+// agency never listed are not in the rules, and anything approved is answerable.
+function fakeHandoff(input: ConversationInput): Pick<Analysis, "question" | "topic" | "handoff"> {
+  const fresh = input.messages.filter((m) => m.is_new && m.direction === "in" && m.type === "text").map((m) => m.text ?? "");
+  const latest = fresh.at(-1) ?? "";
+  if (!/(ไหม|มั้ย|อะไร|เท่าไ|ยังไง|อย่างไร|\?)/.test(latest)) return { question: null, topic: null, handoff: null };
+  const question = latest.replace(/(คะ|ค่ะ|ครับ|คับ|นะ)+\s*$/g, "").trim();
+  const known = (input.approved_answers ?? []).some((a) => a.question === question);
+  if (/(ต่อราคา|ลดได้|ส่วนลด)/.test(latest)) return { question, topic: "ราคาและค่าเช่า", handoff: known ? null : "needs_human" };
+  if (/(เลื่อนนัด|นัดดู)/.test(latest)) return { question, topic: "นัดดูทรัพย์", handoff: known ? null : "needs_human" };
+  if (/(เอกสาร|ต่างชาติ|สัตว์|แมว|หมา|ที่จอด|สระ)/.test(latest)) return { question, topic: /สัตว์|แมว|หมา|ที่จอด|สระ/.test(latest) ? "กฎโครงการ" : "เอกสารทำสัญญา", handoff: known ? null : "not_in_rules" };
+  return { question, topic: "สอบถามทั่วไป", handoff: null };
 }
 
 // Dev images are tiny JSON payloads ({ kind, amount }) instead of real pictures.
@@ -612,6 +627,8 @@ const deps: Deps = {
     signedUrl: async (path) => mediaUrl(path),
   },
   brain,
+  // Training-log copies are printed instead of going to Google Sheets / Lark.
+  post: async (url, body) => { console.log(`[dev] training log → ${new URL(url).hostname}`, JSON.stringify(body)); },
   defer: (p) => { p.catch((err) => console.error("[dev] background task failed", err)); },
   now: () => new Date(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

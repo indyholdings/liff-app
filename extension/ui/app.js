@@ -148,6 +148,7 @@
     for (const k of Object.keys(base.labels)) labels[k] = (raw.labels && str(raw.labels[k])) || base.labels[k];
     CONFIG = {
       profile: str(raw.profile) || base.profile,
+      takeover: raw.takeover === true,
       stages: complete(keyed(raw.stages, STAGE_KEYS, base.stages), base.stages),
       detail_fields: fields,
       media_categories: complete(keyed(raw.media_categories, MEDIA_KEYS, base.media_categories), base.media_categories),
@@ -178,6 +179,9 @@
 
   // ------------------------------------------------------------------ constants
   const NOTE_KIND = { ai: 'AI', staff: 'ทีม', system: 'ระบบ' };
+  /** Why the AI handed a chat to a person (lead.takeover_reason, topic.reason). */
+  const HANDOFF_REASON = { not_in_rules: 'ไม่อยู่ในเงื่อนไข', needs_human: 'ต้องให้คนตัดสินใจ', unclear: 'อ่านแล้วไม่แน่ใจ' };
+  const TOPIC_STATUS = { ai_drafted: 'AI ร่างคำตอบได้', waiting: 'รอ Takeover', answered: 'รออนุมัติ', approved: 'อนุมัติแล้ว', rejected: 'ไม่ใช้' };
   const CARD_FIELDS = [
     { key: 'full_name', label: 'ชื่อ-นามสกุล', placeholder: 'ยังไม่มีชื่อ' },
     { key: 'phone', label: 'เบอร์โทร', placeholder: '08x-xxx-xxxx', type: 'tel' },
@@ -539,7 +543,8 @@
       this.secDetails = h('section', { class: 'sc-card', 'data-sc': 'details', hidden: true });
       this.secCard = h('section', { class: 'sc-card', 'data-sc': 'card' });
       this.secFollow = h('section', { class: 'sc-card', 'data-sc': 'followup' });
-      this.secMsgs = h('details', { class: 'sc-card sc-details', 'data-sc': 'messages', hidden: true });
+      this.secMsgs = h('details', { class: 'sc-card sc-details', 'data-sc': 'messages', open: true });
+      this.buildReply();
       this.secMsgs.addEventListener('toggle', () => { if (this.secMsgs.open && this.msgList) this.msgList.scrollTop = this.msgList.scrollHeight; });
       this.secOrder = h('section', { class: 'sc-card', 'data-sc': 'order' });
       this.secNotes = h('section', { class: 'sc-card', 'data-sc': 'notes' });
@@ -551,7 +556,7 @@
         class: 'sc-view sc-panel', role: 'tabpanel', id: 'sc-panel-' + id, 'aria-labelledby': 'sc-ltab-' + id, 'data-panel': id, hidden: id !== this.tab,
       }, cards);
       this.panels = {
-        overview: panel('overview', this.secAgent, this.secDetails, this.secCard, this.secFollow, this.secMsgs),
+        overview: panel('overview', this.secAgent, this.secMsgs, this.secDetails, this.secCard, this.secFollow),
         order: panel('order', this.secOrder),
         notes: panel('notes', this.secNotes),
         album: panel('album', this.secAlbum),
@@ -939,6 +944,7 @@
         h('h2', { class: 'sc-sec-title' }, 'ผู้ช่วยแนะนำ'),
         analyzeBtn);
       const body = h('div', { class: 'sc-sec-body' });
+      if (l.takeover_at) body.append(this.takeoverBanner());
       if (!l.ai_summary && !l.next_action && !l.suggested_reply) {
         body.append(h('div', { class: 'sc-muted sc-small' }, 'ผู้ช่วยยังไม่ได้วิเคราะห์แชทนี้ กดปุ่มวิเคราะห์ใหม่ที่มุมขวาเพื่อให้อ่านแชทล่าสุด'));
       } else {
@@ -965,11 +971,17 @@
     textActions(getText, key) {
       const row = h('div', { class: 'sc-row-gap' });
       const canInsert = !!this.app.host.insertText;
+      // A draft reply can also go into the reply box below, where it is read, edited and sent.
+      // Beside the real chat (the extension) inserting stays the main action; on the staff page this is.
+      const toReply = key === 'reply';
+      if (toReply) {
+        row.append(h('button', { type: 'button', class: 'sc-btn' + (canInsert ? '' : ' sc-primary'), 'data-sc': 'reply-use', onclick: () => this.useDraft(getText()) }, icon('insert'), 'ใช้ร่างนี้'));
+      }
       if (canInsert) {
         row.append(h('button', { type: 'button', class: 'sc-btn sc-primary', 'data-sc': key + '-insert', onclick: () => this.app.insertOrCopy(getText()) }, icon('insert'), 'ใส่ในช่องแชท'));
       }
       row.append(h('button', {
-        type: 'button', class: 'sc-btn' + (canInsert ? '' : ' sc-primary'), 'data-sc': key + '-copy',
+        type: 'button', class: 'sc-btn' + (canInsert || toReply ? '' : ' sc-primary'), 'data-sc': key + '-copy',
         onclick: () => this.app.copy(getText()),
       }, icon('copy'), 'คัดลอก'));
       return row;
@@ -993,25 +1005,114 @@
       }
     }
 
-    // ---- recent chat (collapsed)
+    // ---- takeover: the AI could not answer, a person has to
+    takeoverBanner() {
+      const l = this.lead;
+      const mine = l.takeover_by != null && this.app.me && l.takeover_by === this.app.me.id;
+      const box = h('div', { class: 'sc-takeover', 'data-sc': 'takeover', role: 'status' },
+        h('div', { class: 'sc-takeover-title' }, l.takeover_by == null ? 'รอแอดมิน Takeover' : mine ? 'คุณรับเรื่องนี้แล้ว' : 'คุณ' + (l.takeover_by_name || 'ทีม') + 'รับเรื่องนี้แล้ว'),
+        h('div', null, 'AI ไม่ได้ตอบ' + (HANDOFF_REASON[l.takeover_reason] ? ': ' + HANDOFF_REASON[l.takeover_reason] : '') + ' · ยังไม่มีข้อความใดถูกส่งหาลูกค้า'),
+        l.takeover_question ? h('div', { class: 'sc-takeover-q', 'data-sc': 'takeover-question' }, 'ลูกค้าถาม: ' + l.takeover_question) : null);
+      if (l.takeover_by == null) {
+        box.append(h('div', null, h('button', { type: 'button', class: 'sc-btn sc-primary', 'data-sc': 'takeover-claim', onclick: (e) => this.claimTakeover(e.currentTarget) }, 'รับเรื่อง')));
+      } else if (mine) {
+        box.append(h('div', { class: 'sc-small' }, 'พิมพ์ตอบลูกค้าด้านล่างได้เลย คำตอบของคุณจะถูกจดลงสมุดฝึกคู่กับคำถามนี้'));
+      }
+      return box;
+    }
+
+    async claimTakeover(btn) {
+      btn.disabled = true;
+      try {
+        const b = await this.api.post('/api/leads/' + this.lead.id + '/takeover');
+        if (b.lead) this.applyBundle(b);
+        this.replyInput.focus();
+      } catch (err) {
+        this.app.toast(err.message, 'err');
+        this.reload(true);
+      }
+    }
+
+    // ---- chat: the conversation, and the box staff answer from
+    buildReply() {
+      this.replyInput = h('textarea', {
+        class: 'sc-input', rows: '2', placeholder: 'พิมพ์คำตอบ หรือกด "ใช้ร่างนี้"', 'aria-label': 'ข้อความถึงลูกค้า', 'data-sc': 'reply-text', maxlength: '5000',
+        oninput: () => { autoGrow(this.replyInput); this.syncReply(); },
+        onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.sendReply(); } },
+      });
+      this.replyBtn = h('button', { type: 'submit', class: 'sc-btn', 'data-sc': 'reply-send', disabled: true }, 'ส่ง');
+      this.replyErr = h('div', { class: 'sc-notice sc-danger', 'data-sc': 'reply-error', role: 'alert', hidden: true });
+      this.replyBox = h('form', { class: 'sc-reply', 'data-sc': 'reply', onsubmit: (e) => { e.preventDefault(); this.sendReply(); } },
+        this.replyErr,
+        this.replyInput,
+        h('div', { class: 'sc-reply-row' },
+          h('span', { class: 'sc-muted sc-small' }, 'ส่งทาง LINE ในชื่อ OA · นับโควตาข้อความ'),
+          this.replyBtn));
+    }
+
+    useDraft(text) {
+      this.replyInput.value = text || '';
+      this.syncReply();
+      this.secMsgs.open = true;
+      autoGrow(this.replyInput);
+      this.replyInput.focus();
+      this.replyInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+
+    // The send button is the main action only once there is something to send, so a
+    // resting card still has a single primary button.
+    syncReply() {
+      const ready = !!this.replyInput.value.trim();
+      this.replyBtn.disabled = !ready;
+      this.replyBtn.classList.toggle('sc-primary', ready);
+    }
+
+    async sendReply() {
+      const text = this.replyInput.value.trim();
+      if (!text || this.busy) return;
+      this.busy = true;
+      this.replyBtn.disabled = true;
+      this.replyBtn.classList.remove('sc-primary');
+      this.replyBtn.textContent = 'กำลังส่ง…';
+      this.replyErr.hidden = true;
+      try {
+        const b = await this.api.post('/api/leads/' + this.lead.id + '/messages', { text });
+        this.replyInput.value = '';
+        autoGrow(this.replyInput);
+        if (b.lead) this.applyBundle(b);
+        this.app.toast('ส่งถึงลูกค้าแล้ว', 'ok');
+      } catch (err) {
+        // The text stays in the box: the customer has not received it.
+        this.replyErr.textContent = err.message;
+        this.replyErr.hidden = false;
+        this.reload(true);
+      } finally {
+        this.busy = false;
+        this.replyBtn.textContent = 'ส่ง';
+        this.syncReply();
+      }
+    }
+
     renderMessages() {
       const msgs = this.b.messages || [];
-      this.secMsgs.hidden = !msgs.length;
       const last = msgs[msgs.length - 1];
-      const sig = msgs.length ? msgs.length + ':' + (last.id != null ? last.id : last.sent_at) : '';
+      const sig = msgs.length + ':' + (last ? (last.id != null ? last.id : last.sent_at) + ':' + (last.status || '') : '');
       if (sig === this.msgsSig) return;
       this.msgsSig = sig;
-      if (!msgs.length) { this.msgList = null; this.secMsgs.replaceChildren(); return; }
-      this.msgList = h('div', { class: 'sc-msgs' }, msgs.map((m) => {
+      this.msgList = h('div', { class: 'sc-msgs' }, msgs.length ? msgs.map((m) => {
         const text = m.type === 'text' ? (m.text || '') : m.type === 'image' ? '[รูปภาพ]' : m.type === 'sticker' ? '[สติกเกอร์]' : (m.text || '[ข้อความอื่น]');
-        return h('div', { class: 'sc-msg' + (m.direction === 'out' ? ' sc-out' : '') }, text, h('time', null, fmtDateTime(m.sent_at)));
-      }));
+        const out = m.direction === 'out';
+        const failed = m.status === 'failed';
+        const meta = [fmtDateTime(m.sent_at), out && m.staff_name ? 'ตอบโดย ' + m.staff_name : '', failed ? 'ส่งไม่สำเร็จ' : ''].filter(Boolean).join(' · ');
+        return h('div', { class: 'sc-msg' + (out ? ' sc-out' : '') + (failed ? ' sc-failed' : '') }, text, h('time', null, meta));
+      }) : h('div', { class: 'sc-muted sc-small' }, 'ยังไม่มีข้อความในแชทนี้'));
       fill(this.secMsgs,
         h('summary', null,
           h('span', { class: 'sc-chev' }, icon('chev')),
-          h('h2', { class: 'sc-sec-title' }, 'แชทล่าสุด'),
-          h('span', { class: 'sc-sec-side' }, msgs.length + ' ข้อความ')),
-        this.msgList);
+          h('h2', { class: 'sc-sec-title' }, 'แชท'),
+          h('span', { class: 'sc-sec-side' }, msgs.length ? msgs.length + ' ข้อความล่าสุด' : '')),
+        this.msgList,
+        this.replyBox);
       if (this.secMsgs.open) this.msgList.scrollTop = this.msgList.scrollHeight;
     }
 
@@ -1908,6 +2009,7 @@
       this.leads = [];
       this.counts = {};
       this.dueCount = 0;
+      this.takeoverCount = 0;
       this.hasMore = false;
       this.seq = 0;
       this.timer = null;
@@ -1949,10 +2051,11 @@
         type: 'button', role: 'tab', class: 'sc-tab' + (this.tab === id ? ' sc-on' : ''),
         'aria-selected': this.tab === id ? 'true' : 'false', 'data-tab': id,
         onclick: () => { if (this.tab !== id) { this.tab = id; this.renderTabs(); this.load(); } },
-      }, label, n != null ? (id === 'due' && n > 0 ? h('span', { class: 'sc-badge' }, n) : h('span', { class: 'sc-count' }, n)) : null);
+      }, label, n != null ? ((id === 'due' || id === 'takeover') && n > 0 ? h('span', { class: 'sc-badge' }, n) : h('span', { class: 'sc-count' }, n)) : null);
       const left = this.tabsEl.scrollLeft;
       fill(this.tabsEl,
         tab('all', 'ทั้งหมด', this.loadedOnce ? total : null),
+        CONFIG.takeover ? tab('takeover', 'รอ Takeover', this.loadedOnce ? this.takeoverCount : null) : null,
         tab('due', 'ต้องตาม', this.loadedOnce ? this.dueCount : null),
         CONFIG.stages.map((s) => tab(s.key, s.label, this.loadedOnce ? (this.counts[s.key] || 0) : null)));
       this.tabsEl.scrollLeft = left;
@@ -1968,6 +2071,7 @@
       const p = new URLSearchParams({ limit: '50', offset: String(offset) });
       if (this.q) p.set('q', this.q);
       if (this.tab === 'due') p.set('due', '1');
+      else if (this.tab === 'takeover') p.set('takeover', '1');
       else if (this.tab !== 'all') p.set('stage', this.tab);
       return '/api/leads?' + p.toString();
     }
@@ -1996,6 +2100,7 @@
         this.hasMore = page.length >= 50;
         this.counts = r.counts || {};
         this.dueCount = Number(r.due_count) || 0;
+        this.takeoverCount = Number(r.takeover_count) || 0;
         this.loadedOnce = true;
         this.app.setDueCount(this.dueCount);
         this.renderTabs();
@@ -2011,6 +2116,7 @@
       if (!this.leads.length) {
         const text = this.q ? 'ไม่พบลูกค้าที่ตรงกับ "' + this.q + '"'
           : this.tab === 'due' ? 'ไม่มีลูกค้าที่ถึงเวลาต้องตาม'
+            : this.tab === 'takeover' ? 'ไม่มีแชทที่รอ Takeover'
             : this.tab === 'all' ? 'ยังไม่มีลูกค้า — การ์ดจะถูกสร้างเมื่อมีคนทัก LINE OA เข้ามา'
               : 'ไม่มีลูกค้าในสถานะ "' + stageLabel(this.tab) + '"';
         fill(this.listEl, emptyState('ว่าง', text));
@@ -2026,6 +2132,7 @@
           h('span', { class: 'sc-row-time' },
             isPast(l.follow_up_at) ? h('span', { class: 'sc-due-dot', title: 'ถึงเวลาตาม' }, icon('clock'), 'ตาม') : null,
             relTime(l.last_message_at)),
+          l.takeover_at ? h('span', { class: 'sc-tag sc-takeover-tag', 'data-sc': 'row-takeover' }, l.takeover_by == null ? 'รอ Takeover' : 'มีคนรับเรื่องแล้ว') : null,
           stageTag(l.stage))));
       fill(this.listEl, h('div', { class: 'sc-list' }, rows),
         this.hasMore ? h('div', { style: 'padding:10px' }, h('button', { type: 'button', class: 'sc-btn sc-block', onclick: () => this.load({ more: true }) }, 'โหลดเพิ่ม')) : null);
@@ -2203,7 +2310,7 @@
           newName, newPrice, h('button', { type: 'submit', class: 'sc-btn sc-small', 'data-sc': 'prod-add' }, icon('plus'), 'เพิ่ม')),
         list);
 
-      fill(this.body, isAdmin ? this.connectSection() : null, isAdmin ? this.teamSection() : null, account, this.alertsSection(), isAdmin ? this.usageSection() : null, shop, catalog);
+      fill(this.body, isAdmin ? this.connectSection() : null, isAdmin ? this.teamSection() : null, account, this.alertsSection(), isAdmin ? this.usageSection() : null, isAdmin && CONFIG.takeover ? this.trainingSection() : null, shop, catalog);
     }
 
     /** Admin: the team. Add people, hand them a sign-in link, change roles, switch accounts off. */
@@ -2353,6 +2460,82 @@
           else fill(box, h('div', { class: 'sc-muted sc-small' }, err.message));
         });
       return section('ค่าใช้จ่าย AI', null, box);
+    }
+
+    /** Admin: what customers ask, the answers waiting for approval, and where the copies go. */
+    trainingSection() {
+      const app = this.app;
+      const box = h('div', { class: 'sc-stack', 'data-sc': 'training' }, h('div', { class: 'sc-skel sc-skel-block' }));
+      let filter = 'answered';
+      // Which fold-outs are open, so saving or approving does not close what the admin is reading.
+      const open = { popular: false, settings: false };
+      const fold = (key, sc, title, ...body) => h('details', {
+        class: 'sc-small', 'data-sc': sc, open: open[key], ontoggle: (e) => { open[key] = e.currentTarget.open; },
+      }, h('summary', null, title), body);
+      const pill = (status) => h('span', { class: 'sc-tag sc-topic-' + status }, TOPIC_STATUS[status] || status);
+      const load = () => app.api.get('/api/admin/training?limit=30' + (filter ? '&status=' + filter : ''), { silentAuth: true }).then(draw);
+      const review = async (id, body, okMsg) => {
+        try { await app.api.patch('/api/admin/training/' + id, body); app.toast(okMsg, 'ok'); await load(); } catch (err) { app.toast(err.message, 'err'); }
+      };
+      const draw = (r) => {
+        const c = r.counts || {};
+        const tab = (id, label) => h('button', {
+          type: 'button', class: 'sc-tab' + (filter === id ? ' sc-on' : ''), 'aria-pressed': filter === id ? 'true' : 'false', 'data-topic-filter': id || 'all',
+          onclick: () => { filter = id; load().catch((err) => app.toast(err.message, 'err')); },
+        }, label, id ? h('span', { class: 'sc-count' }, c[id] || 0) : null);
+        const rows = (r.topics || []).map((t) => {
+          const answer = h('textarea', { class: 'sc-input', rows: '2', value: t.answer || '', placeholder: 'คำตอบมาตรฐาน', 'aria-label': 'คำตอบของ: ' + t.question });
+          const editable = t.status === 'answered' || t.status === 'waiting' || t.status === 'ai_drafted' || t.status === 'rejected';
+          return h('div', { class: 'sc-topic', 'data-topic-id': t.id },
+            h('div', { class: 'sc-row-gap' }, pill(t.status), t.topic ? h('span', { class: 'sc-muted sc-small' }, t.topic) : null,
+              h('span', { class: 'sc-muted sc-small' }, fmtDateTime(t.created_at))),
+            h('div', { class: 'sc-topic-q' }, t.question),
+            t.reason ? h('div', { class: 'sc-muted sc-small' }, 'AI ไม่ตอบเพราะ: ' + (HANDOFF_REASON[t.reason] || t.reason)) : null,
+            editable ? answer : h('div', { class: 'sc-bubble' }, t.answer || '—'),
+            t.answered_by ? h('div', { class: 'sc-muted sc-small' }, 'ตอบโดย ' + t.answered_by + (t.approved_by ? ' · อนุมัติโดย ' + t.approved_by : '')) : null,
+            h('div', { class: 'sc-row-gap' },
+              editable ? h('button', { type: 'button', class: 'sc-btn sc-small sc-primary', 'data-sc': 'topic-approve', onclick: () => review(t.id, { status: 'approved', answer: answer.value }, 'อนุมัติแล้ว AI จะใช้คำตอบนี้ร่างในครั้งถัดไป') }, 'อนุมัติเป็นคำตอบมาตรฐาน') : null,
+              t.status === 'approved' ? h('button', { type: 'button', class: 'sc-btn sc-small', onclick: () => review(t.id, { status: 'answered' }, 'ยกเลิกการอนุมัติแล้ว') }, 'ยกเลิกอนุมัติ') : null,
+              t.status !== 'rejected' && t.status !== 'approved' ? h('button', { type: 'button', class: 'sc-btn sc-small sc-ghost', onclick: () => review(t.id, { status: 'rejected' }, 'ตั้งเป็นไม่ใช้แล้ว') }, 'ไม่ใช้') : null));
+        });
+        const popular = (r.popular || []).slice(0, 10);
+        const st = r.settings || {};
+        const sheets = h('input', { class: 'sc-input', type: 'url', value: st.sheets_url || '', placeholder: 'https://script.google.com/macros/s/…/exec', 'data-sc': 'training-sheets', autocomplete: 'off' });
+        const lark = h('input', { class: 'sc-input', type: 'url', value: st.lark_url || '', placeholder: 'https://…larksuite.com/base/automation/webhook/…', 'data-sc': 'training-lark', autocomplete: 'off' });
+        const remind = h('input', { class: 'sc-input sc-num', type: 'number', min: '1', max: '1440', value: st.remind_minutes || 10, 'data-sc': 'training-remind' });
+        fill(box,
+          h('div', { class: 'sc-muted sc-small' }, 'เรื่องที่ AI ตอบไม่ได้ถูกส่งให้แอดมิน Takeover และจดไว้ที่นี่พร้อมคำตอบจริงของแอดมิน คำตอบที่อนุมัติแล้ว AI ใช้ร่างเองได้ในครั้งถัดไป'),
+          h('div', { class: 'sc-tabs', role: 'group', 'aria-label': 'กรองสมุดฝึก' },
+            tab('answered', 'รออนุมัติ'), tab('waiting', 'รอ Takeover'), tab('approved', 'อนุมัติแล้ว'), tab('ai_drafted', 'AI ร่างได้'), tab('', 'ทั้งหมด')),
+          rows.length ? h('div', { class: 'sc-topics' }, rows) : h('div', { class: 'sc-muted sc-small', 'data-sc': 'training-empty' }, 'ยังไม่มีรายการในกลุ่มนี้'),
+          fold('popular', 'training-popular', 'คำถามยอดนิยม 30 วัน',
+            popular.length
+              ? h('div', { class: 'sc-scroll' }, h('table', { class: 'sc-usage-table' },
+                h('thead', null, h('tr', null, h('th', null, 'หัวข้อ'), h('th', null, 'ถาม (ครั้ง)'), h('th', null, 'ส่งให้คน'), h('th', null, 'ตัวอย่างคำถาม'))),
+                h('tbody', null, popular.map((p) => h('tr', null, h('td', null, p.topic), h('td', { class: 'sc-num' }, p.asked), h('td', { class: 'sc-num' }, p.handed_off), h('td', null, p.example))))))
+              : h('div', { class: 'sc-muted' }, 'ยังไม่มีคำถามที่ถูกจด')),
+          fold('settings', 'training-settings', 'สำเนาไป Google Sheets / Lark และการเตือนซ้ำ',
+            h('form', { class: 'sc-stack', onsubmit: async (e) => {
+              e.preventDefault();
+              try {
+                await app.api.put('/api/admin/training/settings', { sheets_url: sheets.value.trim(), lark_url: lark.value.trim(), remind_minutes: Number(remind.value) });
+                app.toast('บันทึกแล้ว ระบบกำลังส่งรายการที่มีอยู่ไปยังสำเนา', 'ok');
+                await load();
+              } catch (err) { app.toast(err.message, 'err'); }
+            } },
+              h('div', { class: 'sc-muted' }, 'ส่งข้อความจากแอปเดือนนี้ ' + (r.line_sent_month || 0) + ' ข้อความ (นับโควตา LINE OA)'),
+              h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'ลิงก์ Web app ของ Google Sheets (Apps Script)'), sheets),
+              h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'ลิงก์ Webhook ของ Lark Base'), lark),
+              h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'เตือนซ้ำเมื่อไม่มีคนรับเรื่องภายใน (นาที)'), remind),
+              st.sync_key ? h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, 'รหัสสำหรับใส่ในสคริปต์ของ Sheet (ใช้ส่งผลอนุมัติกลับมา)'),
+                h('input', { class: 'sc-input', type: 'text', readOnly: true, value: st.sync_key, 'data-sc': 'training-key', onfocus: (e) => e.currentTarget.select() })) : null,
+              h('div', null, h('button', { type: 'submit', class: 'sc-btn sc-small sc-primary', 'data-sc': 'training-save' }, 'บันทึก')))));
+      };
+      load().catch((err) => {
+        if (err.status === 404 || err.status === 403) box.closest('.sc-card')?.remove();
+        else fill(box, h('div', { class: 'sc-muted sc-small' }, err.message));
+      });
+      return section('สมุดฝึก AI (แอดมิน)', { sc: 'training-card' }, box);
     }
 
     /** Admin: paste the LINE and Claude keys here instead of the Supabase dashboard. */
