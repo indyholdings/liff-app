@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>โครงสร้าง Omnichannel Connect</title>
+<meta name="claude:search" content="แบบโครงสร้างสำหรับเพิ่มความสามารถ Omnichannel ให้ Globallink Connect: รวมแชทจาก LINE, Facebook, Instagram, TikTok เข้ากล่องเดียวและตอบได้จากหน้า Staff. มีผังระบบ ภาพจำลองหน้าจอที่กดลองได้ ผังกรณี AI ตอบไม่ได้ ซึ่งแจ้งแอดมินให้ Takeover โดย AI ไม่ตอบลูกค้าเอง จดลง Google Sheets แล้วเรียนจากคำตอบของแอดมิน ตารางข้อจำกัดของแต่ละช่องทาง ลำดับการทำ และเรื่องที่เจ้าของต้องตัดสินใจ. เป็นหน้าเอกสารออกแบบโทนสีม่วงคราม อ่านจากบนลงล่าง.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one reading column (max 1040px) in the Connect app's own indigo skin;
+   the system diagram and the screen mock are the two wide figures, everything else is short. */
+:root {
+  --bg: #f3f4fa;
+  --surface: #ffffff;
+  --soft: #eff1f8;
+  --line: #dde0ec;
+  --ink: #12152a;
+  --muted: #4a5070;
+  --faint: #646a88;
+  --primary: #5457e6;
+  --primary-ink: #ffffff;
+  --tint: #f1f1ff;
+  --ok-bg: #dff3e8;   --ok-ink: #1c5a3b;
+  --wait-bg: #fbf0cc; --wait-ink: #7a5a0a;
+  --check-bg: #fce3d8; --check-ink: #9a3f1f;
+  --ch-line: #06a94a; --ch-fb: #0a7cff; --ch-ig: #d6336c; --ch-tt: #12152a; --ch-web: #b7791f;
+  --display: "Anuphan", "Sarabun", "Noto Sans Thai", system-ui, sans-serif;
+  --body: "Sarabun", "Noto Sans Thai", "Thonburi", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --shadow: 0 1px 2px rgba(23, 26, 43, 0.05), 0 8px 24px rgba(40, 44, 90, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1120; --surface: #181b30; --soft: #1f2340; --line: #2e3358;
+    --ink: #eceefb; --muted: #b6bbd8; --faint: #9197ba;
+    --primary: #9092f7; --primary-ink: #0f1120; --tint: rgba(144, 146, 247, 0.14);
+    --ok-bg: rgba(86, 196, 140, 0.2);   --ok-ink: #9fe0bd;
+    --wait-bg: rgba(226, 184, 62, 0.2); --wait-ink: #f5e2a6;
+    --check-bg: rgba(240, 132, 92, 0.22); --check-ink: #f7b79e;
+    --ch-line: #3ddc84; --ch-fb: #5aa8ff; --ch-ig: #f06a9b; --ch-tt: #eceefb; --ch-web: #e2b83e;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1120; --surface: #181b30; --soft: #1f2340; --line: #2e3358;
+  --ink: #eceefb; --muted: #b6bbd8; --faint: #9197ba;
+  --primary: #9092f7; --primary-ink: #0f1120; --tint: rgba(144, 146, 247, 0.14);
+  --ok-bg: rgba(86, 196, 140, 0.2);   --ok-ink: #9fe0bd;
+  --wait-bg: rgba(226, 184, 62, 0.2); --wait-ink: #f5e2a6;
+  --check-bg: rgba(240, 132, 92, 0.22); --check-ink: #f7b79e;
+  --ch-line: #3ddc84; --ch-fb: #5aa8ff; --ch-ig: #f06a9b; --ch-tt: #eceefb; --ch-web: #e2b83e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--body); font-size: 16px; line-height: 1.65;
+}
+.wrap { max-width: 1040px; margin: 0 auto; padding: 40px 20px 72px; display: flex; flex-direction: column; gap: 56px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.3; }
+h1 { font-size: clamp(28px, 4.6vw, 40px); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 24px; font-weight: 700; }
+h3 { font-size: 17px; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--primary); }
+.eyebrow { font-family: var(--mono); font-size: 12px; color: var(--faint); letter-spacing: 0.02em; }
+.lead { font-size: 18px; color: var(--muted); max-width: 62ch; }
+.sub { color: var(--muted); max-width: 68ch; }
+section { display: flex; flex-direction: column; gap: 18px; }
+header { display: flex; flex-direction: column; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.scroll { overflow-x: auto; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; color: var(--faint); }
+
+/* pills */
+.pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pill.ok { background: var(--ok-bg); color: var(--ok-ink); }
+.pill.wait { background: var(--wait-bg); color: var(--wait-ink); }
+.pill.check { background: var(--check-bg); color: var(--check-ink); }
+.pill.new { background: var(--tint); color: var(--primary); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dot.line { background: var(--ch-line); } .dot.fb { background: var(--ch-fb); }
+.dot.ig { background: var(--ch-ig); } .dot.tt { background: var(--ch-tt); } .dot.web { background: var(--ch-web); }
+
+/* tables */
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--display); font-weight: 600; font-size: 13.5px; color: var(--faint); background: var(--soft); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+.compare td:nth-child(2) { color: var(--muted); }
+.compare td:nth-child(3) { background: var(--tint); }
+.chan-name { display: inline-flex; align-items: center; gap: 8px; }
+.note { font-size: 13.5px; color: var(--faint); }
+
+/* diagram */
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+figcaption { font-size: 14px; color: var(--muted); max-width: 78ch; }
+.diagram { padding: 14px; }
+.diagram svg { display: block; min-width: 760px; width: 100%; height: auto; font-family: var(--body); }
+.n { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+.n-in { fill: var(--soft); stroke: var(--line); stroke-width: 1; }
+.n-new { fill: var(--tint); stroke: var(--primary); stroke-width: 1.6; }
+.t { fill: var(--ink); font-size: 13.5px; font-weight: 600; }
+.s { fill: var(--muted); font-size: 11.5px; }
+.h { fill: var(--faint); font-size: 11.5px; font-family: var(--mono); }
+.tag-ok { fill: var(--ok-ink); font-size: 11px; font-weight: 700; }
+.tag-new { fill: var(--primary); font-size: 11px; font-weight: 700; }
+.a { stroke: var(--faint); stroke-width: 1.4; fill: none; }
+.a-out { stroke: var(--primary); stroke-width: 2; fill: none; }
+.ah { fill: var(--faint); } .ah-out { fill: var(--primary); }
+.lbl { fill: var(--faint); font-size: 11px; }
+.c-line { fill: var(--ch-line); } .c-fb { fill: var(--ch-fb); } .c-ig { fill: var(--ch-ig); } .c-tt { fill: var(--ch-tt); } .c-web { fill: var(--ch-web); }
+.lbl-out { fill: var(--primary); font-size: 11.5px; font-weight: 600; }
+
+/* screen mock */
+.mock { overflow: hidden; }
+.mock-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--primary); color: var(--primary-ink); font-family: var(--display); font-weight: 600; font-size: 14.5px; }
+.mock-bar small { font-family: var(--body); font-weight: 500; opacity: 0.85; font-size: 12.5px; }
+.mock-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr) 250px; min-height: 480px; }
+.pane { display: flex; flex-direction: column; min-width: 0; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; border-bottom: 1px solid var(--line); }
+.chip { font: inherit; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.chip[aria-pressed="true"] { background: var(--tint); border-color: var(--primary); color: var(--primary); }
+.chip:focus-visible, .conv:focus-visible, .btn:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.convs { display: flex; flex-direction: column; overflow-y: auto; }
+.conv { font: inherit; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 11px 12px; cursor: pointer; color: inherit; display: flex; flex-direction: column; gap: 3px; }
+.conv[aria-current="true"] { background: var(--tint); box-shadow: inset 3px 0 0 var(--primary); }
+.conv-top { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14.5px; }
+.conv-top time { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--faint); }
+.conv-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.conv-prev { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 14px; overflow-y: auto; max-height: 330px; background: var(--soft); }
+.sep { align-self: center; font-size: 12px; color: var(--faint); display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; }
+.msg { max-width: 82%; padding: 8px 12px; border-radius: 14px; font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.msg.in { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg.out { align-self: flex-end; background: var(--primary); color: var(--primary-ink); border-bottom-right-radius: 4px; }
+.msg small { display: block; font-size: 11.5px; opacity: 0.75; margin-top: 2px; }
+.reply { border-top: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+.reply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.draft { background: var(--tint); border: 1px dashed var(--primary); border-radius: 10px; padding: 9px 11px; font-size: 13.5px; display: flex; flex-direction: column; gap: 6px; }
+.draft b { color: var(--primary); font-size: 12.5px; }
+textarea { font: inherit; font-size: 14.5px; width: 100%; min-height: 58px; resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.btn { font: inherit; font-weight: 600; font-size: 13.5px; padding: 6px 14px; border-radius: 9px; border: 1px solid var(--primary); background: var(--primary); color: var(--primary-ink); cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--primary); }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.send-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.blocked { font-size: 13px; color: var(--check-ink); }
+.lead-card { padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+.lead-card h4 { margin: 0; font-family: var(--display); font-size: 16px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
+.kv dt { color: var(--faint); } .kv dd { margin: 0; font-weight: 500; }
+.links { display: flex; flex-direction: column; gap: 6px; }
+.links div { display: flex; align-items: center; gap: 8px; }
+.links span:last-child { margin-left: auto; font-size: 12.5px; color: var(--faint); }
+.merge { background: var(--wait-bg); color: var(--wait-ink); border-radius: 10px; padding: 9px 11px; font-size: 13px; display: flex; flex-direction: column; gap: 7px; }
+.merge .btn { align-self: flex-start; background: transparent; color: inherit; border-color: currentColor; }
+.cap-label { font-size: 12.5px; font-weight: 600; color: var(--faint); letter-spacing: 0.02em; }
+
+/* mechanisms, model, steps, decisions */
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.mech { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+.mech p { color: var(--muted); font-size: 15px; }
+.mech .from { font-size: 13px; color: var(--faint); }
+.model { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.mech .plain { font-size: 15px; }
+.model > div { padding: 14px; display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; }
+.model p { color: var(--muted); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; counter-reset: step; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 38px 1fr; gap: 14px; padding: 16px 18px; }
+.steps li::before { content: counter(step); width: 38px; height: 38px; border-radius: 50%; background: var(--tint); color: var(--primary); font-family: var(--display); font-weight: 700; display: grid; place-items: center; }
+.steps div { display: flex; flex-direction: column; gap: 5px; }
+.steps p { color: var(--muted); font-size: 15px; }
+.steps .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.decide { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; counter-reset: d; }
+.decide li { counter-increment: d; padding: 16px 18px 16px 54px; position: relative; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.decide li:last-child { border-bottom: 0; }
+.decide li::before { content: counter(d); position: absolute; left: 18px; top: 16px; font-family: var(--display); font-weight: 700; color: var(--primary); font-size: 18px; }
+.decide p { color: var(--muted); font-size: 15px; }
+.decide .rec { color: var(--ink); font-size: 14.5px; }
+.decide .rec b { color: var(--primary); }
+.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); }
+.plain b { color: var(--ink); }
+footer { font-size: 13.5px; color: var(--faint); display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 20px; }
+footer ul { margin: 0; padding-left: 18px; }
+
+@media (max-width: 860px) {
+  .mock-grid { grid-template-columns: 1fr; }
+  .pane + .pane { border-left: 0; border-top: 1px solid var(--line); }
+  .convs { max-height: 230px; }
+}
+@media (max-width: 600px) {
+  .wrap { padding: 28px 16px 56px; gap: 44px; }
+  .grid2 { grid-template-columns: 1fr; }
+  td:first-child { white-space: normal; }
+}
+@media (prefers-reduced-motion: no-preference) { .conv, .chip, .btn { transition: background-color 0.15s, border-color 0.15s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <span class="eyebrow">Globallink Connect · แบบโครงสร้าง ฉบับที่ 4 · 11 ธ.ค. 2569</span>
+  <h1>ทุกแชทเข้ากล่องเดียว และตอบลูกค้าได้จากหน้า Staff</h1>
+  <p class="lead">แบบนี้ต่อยอดจากระบบ Connect ที่ใช้อยู่ ไม่รื้อของเดิม ลูกค้าและแชทที่มีอยู่ยังอยู่ครบ ส่วนที่เพิ่มคือช่องทางใหม่ ช่องพิมพ์ตอบ และการรวมลูกค้าคนเดียวกันจากหลายช่องทางให้เป็นการ์ดใบเดียว</p>
+</header>
+
+<section aria-labelledby="s-now">
+  <h2 id="s-now">วันนี้กับหลังทำ</h2>
+  <p class="sub">ตัวเลขฝั่ง "วันนี้" อ่านจากฐานข้อมูลจริงของ Connect เมื่อ 11 ธ.ค. 2569</p>
+  <div class="card scroll">
+    <table class="compare">
+      <thead><tr><th>เรื่อง</th><th>วันนี้</th><th>หลังทำ</th></tr></thead>
+      <tbody>
+        <tr><td>ช่องทาง</td><td>LINE OA ช่องเดียว</td><td>LINE, Facebook Messenger, Instagram, TikTok และฟอร์มจากโฆษณาหรือเว็บ</td></tr>
+        <tr><td>การตอบลูกค้า</td><td>หน้า Staff ส่งข้อความหาลูกค้าไม่ได้ ทีมต้องสลับไปตอบที่ chat.line.biz</td><td>พิมพ์ตอบในหน้า Staff ได้เลย ระบบส่งกลับช่องทางที่ลูกค้าทักมา</td></tr>
+        <tr><td>ประวัติแชท</td><td>มีแต่ฝั่งลูกค้า 265 ข้อความ ฝั่งทีมตอบ 0 ข้อความ</td><td>เห็นครบสองฝั่ง และรู้ว่าทีมคนไหนเป็นคนตอบ</td></tr>
+        <tr><td>ลูกค้าทักหลายช่องทาง</td><td>การ์ด 1 ใบผูกได้กับ LINE บัญชีเดียว</td><td>การ์ดใบเดียวผูกได้ทุกช่องทาง แชทเรียงเป็นเส้นเดียว</td></tr>
+        <tr><td>AI</td><td>อ่านแชท เติมการ์ด และร่างคำตอบไว้ให้คัดลอก</td><td>เหมือนเดิม และกดใช้ร่างแล้วส่งได้ในที่เดียว</td></tr>
+        <tr><td>ความรู้จากแชท</td><td>AI สรุปเป็นรายลูกค้า ยังไม่มีภาพรวมว่าลูกค้าถามเรื่องอะไรบ่อย</td><td>AI จดหัวข้อและคำถามทุกแชท ดูคำถามยอดนิยมได้ เรื่องที่ AI ตอบไม่ได้ถูกจดลง Google Sheets พร้อมคำตอบจริงของแอดมิน เพื่อให้ AI เรียนรู้</td></tr>
+        <tr><td>เมื่อ AI ตอบไม่ได้</td><td>แชทค้างเงียบจนกว่าทีมจะเห็น</td><td>AI ไม่ตอบลูกค้าเอง ระบบแจ้งแอดมินให้ Takeover ทันที และติดป้ายที่แชทนั้น</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="s-struct">
+  <h2 id="s-struct">โครงสร้างระบบ</h2>
+  <p class="sub">หัวใจคือ "ตัวแปลงช่องทาง" แต่ละช่องทางส่งข้อมูลมาคนละแบบ ตัวแปลงทำให้ทุกแชทหน้าตาเหมือนกันก่อนเข้าฐานข้อมูล ส่วนอื่นของระบบจึงไม่ต้องรู้ว่าข้อความมาจากไหน และเพิ่มช่องทางใหม่ทีหลังได้โดยไม่แตะของเดิม</p>
+  <figure>
+    <div class="card diagram scroll">
+      <svg viewBox="0 0 960 440" role="img" aria-label="ผังระบบ: ข้อความจากห้าช่องทางผ่านตัวแปลงช่องทางเข้าฐานข้อมูลกลาง AI อ่านและร่างคำตอบ ทีมเห็นทุกแชทในหน้า Staff กดส่งแล้วคำตอบผ่านด่านกติกาช่องทางกลับไปยังช่องทางที่ลูกค้าทักมา">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
+          <marker id="ar-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-out" d="M0 0 L10 5 L0 10 z"/></marker>
+        </defs>
+
+        <text class="h" x="16" y="26">ช่องทางที่ลูกค้าทัก</text>
+        <text class="h" x="262" y="26">ตัวแปลง</text>
+        <text class="h" x="450" y="26">ฐานข้อมูลกลาง</text>
+        <text class="h" x="706" y="26">สิ่งที่ทีมใช้</text>
+
+        <!-- channels -->
+        <rect class="n" x="16" y="44" width="176" height="46" rx="9"/>
+        <circle cx="36" cy="67" r="5" class="c-line"/><text class="t" x="50" y="71.5">LINE OA</text><text class="tag-ok" x="182" y="71" text-anchor="end">มีแล้ว</text>
+        <rect class="n" x="16" y="104" width="176" height="46" rx="9"/>
+        <circle cx="36" cy="127" r="5" class="c-fb"/><text class="t" x="50" y="131.5">Messenger</text><text class="tag-new" x="182" y="131" text-anchor="end">ใหม่</text>
+        <rect class="n" x="16" y="164" width="176" height="46" rx="9"/>
+        <circle cx="36" cy="187" r="5" class="c-ig"/><text class="t" x="50" y="191.5">Instagram DM</text><text class="tag-new" x="182" y="191" text-anchor="end">ใหม่</text>
+        <rect class="n" x="16" y="224" width="176" height="46" rx="9"/>
+        <circle cx="36" cy="247" r="5" class="c-tt"/><text class="t" x="50" y="251.5">TikTok</text><text class="tag-new" x="182" y="251" text-anchor="end">ใหม่</text>
+        <rect class="n" x="16" y="284" width="176" height="46" rx="9"/>
+        <circle cx="36" cy="307" r="5" class="c-web"/><text class="t" x="50" y="311.5">ฟอร์มโฆษณา / เว็บ</text>
+
+        <line class="a" x1="192" y1="67" x2="260" y2="67" marker-end="url(#ar)"/>
+        <line class="a" x1="192" y1="127" x2="260" y2="127" marker-end="url(#ar)"/>
+        <line class="a" x1="192" y1="187" x2="260" y2="187" marker-end="url(#ar)"/>
+        <line class="a" x1="192" y1="247" x2="260" y2="247" marker-end="url(#ar)"/>
+        <line class="a" x1="192" y1="307" x2="260" y2="307" marker-end="url(#ar)"/>
+        <text class="lbl" x="226" y="59" text-anchor="middle">ข้อความเข้า</text>
+
+        <!-- adapter -->
+        <rect class="n-new" x="262" y="44" width="132" height="286" rx="11"/>
+        <text class="t" x="328" y="172" text-anchor="middle">ตัวแปลงช่องทาง</text>
+        <text class="s" x="328" y="193" text-anchor="middle">แปลงทุกแชทให้เป็น</text>
+        <text class="s" x="328" y="209" text-anchor="middle">รูปแบบเดียวกัน</text>
+        <text class="tag-new" x="328" y="234" text-anchor="middle">ใหม่</text>
+
+        <line class="a" x1="394" y1="187" x2="448" y2="187" marker-end="url(#ar)"/>
+        <text class="lbl" x="421" y="179" text-anchor="middle">บันทึก</text>
+
+        <!-- store -->
+        <rect class="n" x="450" y="44" width="200" height="286" rx="11"/>
+        <text class="t" x="550" y="72" text-anchor="middle">ลูกค้า 1 คน = การ์ด 1 ใบ</text>
+        <rect class="n-in" x="464" y="90" width="172" height="54" rx="8"/>
+        <text class="t" x="478" y="113">การ์ดลูกค้า</text><text class="s" x="478" y="131">ชื่อ เบอร์ งบ ทำเล สถานะ</text><text class="tag-ok" x="626" y="113" text-anchor="end">มีแล้ว</text>
+        <rect class="n-in" x="464" y="156" width="172" height="54" rx="8"/>
+        <text class="t" x="478" y="179">ตัวตนแต่ละช่องทาง</text><text class="s" x="478" y="197">บัญชี LINE, FB, IG, TikTok</text><text class="tag-new" x="626" y="179" text-anchor="end">ใหม่</text>
+        <rect class="n-in" x="464" y="222" width="172" height="54" rx="8"/>
+        <text class="t" x="478" y="245">ข้อความทุกช่องทาง</text><text class="s" x="478" y="263">ขาเข้าและขาออก เส้นเดียว</text>
+        <text class="h" x="550" y="306" text-anchor="middle">Supabase gbl-connect</text>
+
+        <!-- AI -->
+        <line class="a" x1="650" y1="90" x2="704" y2="90" marker-end="url(#ar)"/>
+        <text class="lbl" x="677" y="82" text-anchor="middle">อ่าน</text>
+        <rect class="n" x="706" y="44" width="238" height="92" rx="11"/>
+        <text class="t" x="722" y="74">AI อ่านแชท</text><text class="tag-ok" x="930" y="74" text-anchor="end">มีแล้ว</text>
+        <text class="s" x="722" y="96">เติมการ์ด สรุป ร่างคำตอบ แจ้งเตือนทีม</text>
+        <text class="s" x="722" y="116">จดหัวข้อ และเรื่องที่ตอบไม่ได้</text><text class="tag-new" x="930" y="116" text-anchor="end">ใหม่</text>
+
+        <line class="a" x1="825" y1="136" x2="825" y2="178" marker-end="url(#ar)"/>
+        <text class="lbl" x="835" y="162">ร่างคำตอบ</text>
+
+        <!-- staff -->
+        <line class="a" x1="650" y1="255" x2="704" y2="255" marker-end="url(#ar)"/>
+        <text class="lbl" x="677" y="247" text-anchor="middle">แสดง</text>
+        <rect class="n-new" x="706" y="180" width="238" height="150" rx="11"/>
+        <text class="t" x="722" y="210">หน้า Staff</text><text class="tag-new" x="930" y="210" text-anchor="end">ใหม่</text>
+        <text class="s" x="722" y="234">กล่องรวมทุกช่องทาง</text>
+        <text class="s" x="722" y="254">ช่องพิมพ์ตอบ เลือกช่องทางได้</text>
+        <text class="s" x="722" y="274">ผูกและรวมการ์ดลูกค้า</text>
+        <text class="s" x="722" y="294">การ์ดลูกค้าแบบเดิม</text>
+
+        <!-- return path -->
+        <polyline class="a-out" points="825,330 825,392 652,392" marker-end="url(#ar-out)"/>
+        <text class="lbl-out" x="738" y="384" text-anchor="middle">ทีมกดส่ง</text>
+        <rect class="n-new" x="450" y="366" width="200" height="52" rx="10"/>
+        <text class="t" x="550" y="388" text-anchor="middle">ด่านกติกาช่องทาง</text>
+        <text class="s" x="550" y="406" text-anchor="middle">เช็กเวลาที่ยังตอบได้ และโควตา</text>
+        <polyline class="a-out" points="450,392 104,392 104,334" marker-end="url(#ar-out)"/>
+        <text class="lbl-out" x="277" y="384" text-anchor="middle">ส่งคำตอบกลับช่องทางที่ลูกค้าทักมา</text>
+      </svg>
+    </div>
+    <figcaption>เส้นสีเทาคือทางที่ข้อความลูกค้าเดินเข้า ซึ่งมีอยู่แล้วสำหรับ LINE เส้นสีม่วงคือทางขาออกที่เพิ่มใหม่ ทุกคำตอบต้องผ่านด่านกติกาก่อนออกจากระบบ ฟอร์มโฆษณาและเว็บไม่มีแชทให้ตอบกลับ ระบบจะเปิดการ์ดใหม่พร้อมเบอร์โทรให้ทีมติดต่อเอง</figcaption>
+  </figure>
+</section>
+
+<section aria-labelledby="s-screen">
+  <h2 id="s-screen">หน้าจอที่ทีมจะเห็น</h2>
+  <p class="sub">ภาพจำลองนี้กดลองได้ เลือกลูกค้า กรองตามช่องทาง กด "ใช้ร่างนี้" แล้วกดส่ง แชทที่ติดป้าย "รอ Takeover" คือเรื่องที่ AI ตอบไม่ได้ กด "รับเรื่อง" เพื่อเข้าไปตอบเอง ชื่อและข้อความทั้งหมดเป็นตัวอย่างสมมติ</p>
+  <div class="card mock">
+    <div class="mock-bar"><span>Globallink Connect</span><small>ภาพจำลอง · ข้อมูลสมมติ</small></div>
+    <div class="mock-grid">
+      <div class="pane">
+        <div class="filters" id="filters" role="group" aria-label="กรองตามช่องทาง"></div>
+        <div class="convs" id="convs"></div>
+      </div>
+      <div class="pane">
+        <div class="thread" id="thread" aria-live="polite"></div>
+        <div class="reply">
+          <div class="reply-row"><span class="cap-label">ตอบทาง</span><span id="via"></span></div>
+          <div class="draft" id="draft"></div>
+          <label class="cap-label" for="reply-text">ข้อความถึงลูกค้า</label>
+          <textarea id="reply-text" placeholder="พิมพ์คำตอบ หรือกดใช้ร่างของ AI"></textarea>
+          <div class="send-row"><span class="blocked" id="blocked"></span><button class="btn" id="send" type="button">ส่ง</button></div>
+        </div>
+      </div>
+      <div class="pane"><div class="lead-card" id="lead"></div></div>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="s-mech">
+  <h2 id="s-mech">สี่กลไกที่ทำให้ใช้งานได้จริง</h2>
+  <p class="sub">หยิบแนวคิดจากเว็บตัวอย่าง Skysealabs มาปรับให้เข้ากับงานเช่า-ขายอสังหาและทีมขนาด Connect</p>
+  <div class="grid2">
+    <div class="card mech">
+      <h3>ลูกค้าคนเดียว การ์ดใบเดียว</h3>
+      <p>คนที่ทัก Instagram วันนี้อาจเป็นคนเดียวกับที่ทัก LINE เมื่อเดือนก่อน เมื่อเบอร์โทรตรงกัน ระบบจะเสนอให้รวม และทีมเป็นคนกดยืนยัน ทีมกดรวมเองได้ด้วยเมื่อรู้ว่าเป็นคนเดียวกัน</p>
+      <span class="from">จาก Skysealabs: ตัวตนลูกค้าเดียวข้ามทุกช่องทาง</span>
+    </div>
+    <div class="card mech">
+      <h3>กล่องรวม ตอบได้ในที่เดียว</h3>
+      <p>ทุกแชทเรียงตามเวลาล่าสุด มีจุดสีบอกช่องทาง กรองดูทีละช่องทางได้ ช่องพิมพ์ตอบอยู่ใต้แชท ข้อความที่ส่งถูกบันทึกพร้อมชื่อคนตอบ ประวัติจึงครบสองฝั่ง</p>
+      <span class="from">จาก Skysealabs: Unified Inbox</span>
+    </div>
+    <div class="card mech">
+      <h3>ด่านกติกาช่องทาง</h3>
+      <p>Facebook และ Instagram ให้ตอบได้ภายในเวลาจำกัดหลังลูกค้าทัก ส่วน LINE นับโควตาข้อความ ระบบแสดงเวลาที่เหลือข้างปุ่มส่ง และกันไม่ให้ส่งเมื่อหมดเวลา พร้อมบอกทางอื่น เช่น โทร หรือตอบทางช่องทางอื่นของลูกค้าคนเดียวกัน</p>
+      <span class="from">ปรับจาก Skysealabs: ด่านตรวจก่อนส่ง</span>
+    </div>
+    <div class="card mech">
+      <h3>AI ร่าง คนกดส่ง</h3>
+      <p>AI ร่างคำตอบให้เหมือนที่ทำอยู่ ทีมอ่าน แก้ แล้วกดส่งเอง AI ไม่ส่งข้อความหาลูกค้าเอง เมื่อเจอเรื่องที่ตอบไม่ได้ ระบบแจ้งแอดมินให้ Takeover เรื่องราคา ค่าคอมมิชชัน และนัดดูทรัพย์จึงผ่านตาคนก่อนเสมอ</p>
+      <span class="from">ปรับจาก Skysealabs: แอดมินแทรกได้ทุกเมื่อ</span>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="s-learn">
+  <h2 id="s-learn">เมื่อ AI ตอบไม่ได้: แจ้งแอดมิน Takeover จดไว้ แล้วเรียนจากคำตอบ</h2>
+  <p class="sub">เมื่อเจอคำถามหรือประโยคสั้นที่ไม่อยู่ในเงื่อนไข หรือเป็นเรื่องที่ AI ตัดสินใจเองไม่ได้ AI จะไม่เดาคำตอบ และไม่ส่งข้อความใดหาลูกค้า ระบบแจ้งแอดมินให้ Takeover แชทนั้น แล้วจดเรื่องลงสมุดฝึกใน Google Sheets เมื่อแอดมินตอบ ระบบจดคำตอบจริงคู่กับคำถามให้เอง AI จึงได้เห็นวิธีตอบของแอดมินทุกครั้ง</p>
+  <figure>
+    <div class="card diagram scroll">
+      <svg viewBox="0 0 960 310" role="img" aria-label="ผังวงจรการเรียนรู้: AI เทียบคำถามกับเงื่อนไขที่อนุมัติ ถ้าตอบได้ก็ร่างคำตอบให้ทีมกดส่ง ถ้าตอบไม่ได้ AI ไม่ตอบลูกค้า ระบบแจ้งแอดมินให้ Takeover และจดคำถามลงสมุดฝึก เมื่อแอดมินตอบใน Connect คำตอบถูกจดคู่กับคำถาม คำตอบที่อนุมัติแล้วกลับไปเป็นเงื่อนไขของ AI">
+        <defs>
+          <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
+          <marker id="ar2-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-out" d="M0 0 L10 5 L0 10 z"/></marker>
+        </defs>
+
+        <!-- row 1: question comes in, AI checks -->
+        <rect class="n" x="16" y="76" width="150" height="56" rx="10"/>
+        <text class="t" x="30" y="100">ลูกค้าถาม</text><text class="s" x="30" y="118">ทุกช่องทาง</text>
+
+        <line class="a" x1="166" y1="104" x2="204" y2="104" marker-end="url(#ar2)"/>
+
+        <rect class="n" x="206" y="76" width="180" height="56" rx="10"/>
+        <text class="t" x="220" y="100">AI อ่านแชท</text><text class="tag-ok" x="376" y="100" text-anchor="end">มีแล้ว</text>
+        <text class="s" x="220" y="118">เทียบกับเงื่อนไขที่อนุมัติ</text>
+
+        <!-- branch -->
+        <polyline class="a" points="386,104 411,104 411,48 434,48" marker-end="url(#ar2)"/>
+        <text class="lbl" x="411" y="36" text-anchor="middle">ตอบได้</text>
+        <polyline class="a-out" points="411,104 411,158 434,158" marker-end="url(#ar2-out)"/>
+        <text class="lbl-out" x="428" y="180" text-anchor="end">ตอบไม่ได้</text>
+
+        <rect class="n" x="436" y="20" width="200" height="56" rx="10"/>
+        <text class="t" x="450" y="44">AI ร่างคำตอบ</text><text class="tag-ok" x="626" y="44" text-anchor="end">มีแล้ว</text>
+        <text class="s" x="450" y="62">ทีมอ่านแล้วกดส่ง</text>
+
+        <rect class="n-new" x="436" y="130" width="200" height="56" rx="10"/>
+        <text class="t" x="450" y="154">ส่งเรื่องให้แอดมิน</text><text class="tag-new" x="626" y="154" text-anchor="end">ใหม่</text>
+        <text class="s" x="450" y="172">AI ไม่ตอบลูกค้าเอง</text>
+
+        <!-- alert admin -->
+        <line class="a-out" x1="636" y1="158" x2="694" y2="158" marker-end="url(#ar2-out)"/>
+        <text class="lbl-out" x="665" y="150" text-anchor="middle">แจ้ง</text>
+        <rect class="n" x="696" y="130" width="248" height="56" rx="10"/>
+        <text class="t" x="710" y="154">แอดมิน Takeover</text><text class="tag-ok" x="934" y="154" text-anchor="end">มีแล้ว</text>
+        <text class="s" x="710" y="172">แจ้งใน Telegram + ป้ายที่แชท</text>
+
+        <!-- log question -->
+        <line class="a-out" x1="536" y1="186" x2="536" y2="226" marker-end="url(#ar2-out)"/>
+        <text class="lbl-out" x="546" y="211">จดคำถาม</text>
+        <rect class="n-new" x="436" y="228" width="200" height="62" rx="10"/>
+        <text class="t" x="450" y="253">สมุดฝึก AI</text><text class="tag-new" x="626" y="253" text-anchor="end">ใหม่</text>
+        <text class="s" x="450" y="272">Google Sheets · Supabase · Lark</text>
+
+        <!-- admin answers -->
+        <line class="a" x1="820" y1="186" x2="820" y2="226" marker-end="url(#ar2)"/>
+        <text class="lbl" x="810" y="211" text-anchor="end">กดรับเรื่อง</text>
+        <rect class="n-new" x="696" y="228" width="248" height="62" rx="10"/>
+        <text class="t" x="710" y="253">แอดมินตอบใน Connect</text><text class="tag-new" x="934" y="253" text-anchor="end">ใหม่</text>
+        <text class="s" x="710" y="272">ลูกค้าได้คำตอบจากคนจริง</text>
+
+        <line class="a-out" x1="696" y1="259" x2="638" y2="259" marker-end="url(#ar2-out)"/>
+        <text class="lbl-out" x="667" y="251" text-anchor="middle">จดคำตอบ</text>
+
+        <!-- approve, back to rules -->
+        <line class="a-out" x1="436" y1="259" x2="388" y2="259" marker-end="url(#ar2-out)"/>
+        <text class="lbl-out" x="412" y="251" text-anchor="middle">อนุมัติ</text>
+        <rect class="n-new" x="206" y="228" width="180" height="62" rx="10"/>
+        <text class="t" x="220" y="253">เงื่อนไขของ AI</text>
+        <text class="s" x="220" y="272">คำตอบที่อนุมัติแล้ว</text>
+
+        <line class="a-out" x1="296" y1="228" x2="296" y2="134" marker-end="url(#ar2-out)"/>
+        <text class="lbl-out" x="306" y="186">ใช้ในครั้งถัดไป</text>
+      </svg>
+    </div>
+    <figcaption>เส้นสีม่วงคือวงจรการฝึก เรื่องที่ AI ตอบไม่ได้วันนี้ เมื่อแอดมินตอบและมีคนอนุมัติ จะกลายเป็นเงื่อนไขที่ AI ใช้ร่างคำตอบเองได้ในครั้งถัดไป ยิ่งใช้นาน เรื่องที่ต้องให้แอดมิน Takeover ยิ่งน้อยลง</figcaption>
+  </figure>
+
+  <div class="grid2">
+    <div class="card mech">
+      <h3>ระบบแจ้ง Takeover เมื่อไร</h3>
+      <ul class="plain">
+        <li><b>ไม่อยู่ในเงื่อนไข</b> ไม่มีคำตอบที่อนุมัติไว้สำหรับเรื่องนี้</li>
+        <li><b>ต้องให้คนตัดสินใจ</b> เช่น ต่อราคา ขอส่วนลด เลื่อนนัด ข้อร้องเรียน</li>
+        <li><b>อ่านแล้วไม่แน่ใจ</b> เช่น ประโยคสั้นที่ตีความได้หลายทาง</li>
+        <li>แจ้งครั้งเดียวต่อเรื่อง พร้อมลิงก์เปิดแชทนั้น แอดมินคนแรกที่กด "รับเรื่อง" เป็นเจ้าของเรื่อง</li>
+        <li>ระหว่างรอ AI ไม่ส่งอะไรหาลูกค้า แชทนั้นติดป้าย "รอ Takeover" และขึ้นบนสุดของกล่องรวม</li>
+        <li>คำทักทาย คำขอบคุณ และสติกเกอร์ ไม่นับเป็นคำถาม ระบบไม่แจ้ง</li>
+      </ul>
+    </div>
+    <div class="card mech">
+      <h3>AI เรียนจากแอดมินอย่างไร</h3>
+      <ul class="plain">
+        <li>แอดมินตอบลูกค้าตามปกติใน Connect ไม่ต้องกรอกอะไรเพิ่ม</li>
+        <li>ระบบจดคำตอบนั้นลงแถวเดียวกับคำถามในสมุดฝึกให้เอง</li>
+        <li>ผู้อนุมัติเปิด Sheet แล้วติ๊กว่าคำตอบไหนใช้เป็นมาตรฐานได้ แก้ถ้อยคำก่อนได้</li>
+        <li>คำตอบที่ติ๊กแล้วเข้าไปเป็นเงื่อนไขของ AI แถวที่ไม่ติ๊กยังเก็บไว้ให้ AI ดูเป็นแนวทาง</li>
+      </ul>
+    </div>
+    <div class="card mech">
+      <h3>เก็บที่ไหนบ้าง</h3>
+      <ul class="plain">
+        <li><b>Supabase</b> ตัวจริงที่ระบบและ AI ใช้</li>
+        <li><b>Google Sheets</b> สมุดฝึกที่ทีมเปิดอ่านและอนุมัติคำตอบ</li>
+        <li><b>Lark Base</b> สำเนาไว้ดูและทำรายงาน เช่น คำถามยอดนิยม</li>
+        <li>ระบบเขียนทั้งสามที่ในจังหวะเดียวกัน ถ้าที่ใดรับไม่ได้ชั่วคราว ระบบส่งซ้ำจาก Supabase จนครบ</li>
+        <li>สมุดฝึกเก็บเฉพาะเนื้อคำถาม ตัดชื่อ เบอร์โทร และที่อยู่ของลูกค้าออก</li>
+      </ul>
+    </div>
+    <div class="card mech">
+      <h3>ข้อควรรู้ก่อนเปิดใช้</h3>
+      <ul class="plain">
+        <li>ระบบเห็นคำตอบของแอดมินเฉพาะที่ตอบผ่าน Connect คำตอบที่ไปพิมพ์ใน chat.line.biz จะไม่ถูกจด</li>
+        <li>ช่วงแรกเงื่อนไขยังน้อย คำถามส่วนใหญ่จะถูกส่งให้แอดมิน Takeover ควรตั้งเงื่อนไขชุดแรกจากคำถามที่พบบ่อยในแชทเดิมก่อนเปิด</li>
+        <li>ลูกค้าจะไม่ได้รับข้อความใดจนกว่าแอดมินจะตอบ ความเร็วในการรับเรื่องจึงสำคัญ ระบบเตือนซ้ำถ้ายังไม่มีคนรับเรื่องภายในเวลาที่กำหนด</li>
+        <li>นอกเวลาทำการ เรื่องจะค้างในคิว Takeover จนกว่าจะมีคนเข้ามา ต้องตัดสินว่าใครรับเรื่องช่วงนั้น</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>เวลา</th><th>ช่องทาง</th><th>ลูกค้าถาม</th><th>เหตุที่ AI ไม่ตอบ</th><th>แอดมินตอบว่า</th><th>สถานะ</th></tr></thead>
+      <tbody>
+        <tr><td>10:42</td><td><span class="chan-name"><span class="dot ig"></span>Instagram</span></td><td>ห้องนี้ต่อราคาได้อีกไหมคะ</td><td>ต้องให้คนตัดสินใจ</td><td>ขออนุญาตสอบถามเจ้าของห้องให้ก่อนนะครับ จะแจ้งกลับภายในวันนี้ครับ</td><td><span class="pill wait">รออนุมัติ</span></td></tr>
+        <tr><td>11:05</td><td><span class="chan-name"><span class="dot line"></span>LINE</span></td><td>ต่างชาติทำสัญญาเช่าใช้เอกสารอะไรบ้าง</td><td>ไม่อยู่ในเงื่อนไข</td><td>ใช้สำเนาพาสปอร์ตและหน้าวีซ่าครับ</td><td><span class="pill ok">อนุมัติแล้ว</span></td></tr>
+        <tr><td>13:20</td><td><span class="chan-name"><span class="dot fb"></span>Messenger</span></td><td>Is the pool open during the renovation?</td><td>ไม่อยู่ในเงื่อนไข</td><td class="note">ยังไม่ได้ตอบ</td><td><span class="pill check">รอ Takeover</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">หน้าตาของสมุดฝึกใน Google Sheets ข้อความในตารางเป็นตัวอย่างสมมติ</p>
+
+  <h3>คำถามยอดนิยม</h3>
+  <p class="sub">AI จดหัวข้อของทุกคำถาม ทั้งเรื่องที่ตอบได้และตอบไม่ได้ ข้อมูลชุดเดียวกันนี้จึงจัดอันดับได้ว่าลูกค้าถามอะไรบ่อย ทีมเปิดดูได้ใน Lark Base</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>อันดับ</th><th>คำถาม</th><th>หัวข้อ</th><th>ถามกี่ครั้ง</th><th>AI ตอบได้ไหม</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>ค่าเช่ารวมค่าส่วนกลางหรือยัง</td><td>ราคาและค่าเช่า</td><td>18</td><td><span class="pill ok">ได้</span></td></tr>
+        <tr><td>2</td><td>เลี้ยงสัตว์ได้ไหม</td><td>กฎโครงการ</td><td>14</td><td><span class="pill ok">ได้</span></td></tr>
+        <tr><td>3</td><td>ต่อราคาได้อีกไหม</td><td>ราคาและค่าเช่า</td><td>12</td><td><span class="pill wait">ให้คนตอบ</span></td></tr>
+        <tr><td>4</td><td>นัดดูห้องวันเสาร์อาทิตย์ได้ไหม</td><td>นัดดูทรัพย์</td><td>9</td><td><span class="pill wait">ให้คนตอบ</span></td></tr>
+        <tr><td>5</td><td>ฝากขายคิดค่าบริการอย่างไร</td><td>ฝากขาย-ฝากเช่า</td><td>7</td><td><span class="pill check">ยังไม่มีเงื่อนไข</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">ตัวเลขและคำถามในตารางนี้เป็นตัวอย่างสมมติ ยังไม่ใช่ข้อมูลจริง</p>
+</section>
+
+<section aria-labelledby="s-chan">
+  <h2 id="s-chan">แต่ละช่องทางทำได้แค่ไหน</h2>
+  <p class="sub">กติกาเหล่านี้เจ้าของแพลตฟอร์มเป็นคนกำหนด ระบบของเราต้องเดินตาม ข้อที่ยังไม่ได้ยืนยันกับต้นทางเขียนกำกับไว้</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>ช่องทาง</th><th>ตอบกลับได้เมื่อไร</th><th>ต้องเตรียมอะไร</th><th>ข้อควรรู้</th><th>ความพร้อม</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="chan-name"><span class="dot line"></span>LINE OA</span></td>
+          <td>ได้ทุกเวลา</td>
+          <td>ไม่ต้องขออะไรเพิ่ม ใช้การเชื่อมต่อที่มีอยู่</td>
+          <td>ข้อความที่ระบบส่งหาลูกค้านับโควตารายเดือนของ OA ยกเว้นตอบภายในราว 1 นาทีหลังลูกค้าทัก ข้อความที่ทีมไปตอบใน chat.line.biz จะไม่เข้าระบบ</td>
+          <td><span class="pill ok">พร้อมทำ</span></td>
+        </tr>
+        <tr>
+          <td><span class="chan-name"><span class="dot fb"></span>Messenger</span></td>
+          <td>ภายใน 24 ชม. หลังลูกค้าทักล่าสุด และยืดเป็น 7 วันได้เมื่อ Meta อนุมัติสิทธิ์เจ้าหน้าที่ตอบ</td>
+          <td>แอดมินเพจล็อกอินเชื่อมเพจ และยื่นขอสิทธิ์จาก Meta</td>
+          <td>หมดเวลาแล้วส่งไม่ได้จนกว่าลูกค้าจะทักใหม่ เวลารออนุมัติจาก Meta กำหนดเองไม่ได้</td>
+          <td><span class="pill wait">ต้องขออนุมัติ</span></td>
+        </tr>
+        <tr>
+          <td><span class="chan-name"><span class="dot ig"></span>Instagram DM</span></td>
+          <td>กติกาเดียวกับ Messenger</td>
+          <td>บัญชี Instagram ต้องเป็นบัญชีธุรกิจ และยื่นขอสิทธิ์จาก Meta</td>
+          <td>ยื่นขอพร้อม Messenger ในรอบเดียวกันได้</td>
+          <td><span class="pill wait">ต้องขออนุมัติ</span></td>
+        </tr>
+        <tr>
+          <td><span class="chan-name"><span class="dot tt"></span>TikTok</span></td>
+          <td>ยังไม่ยืนยัน</td>
+          <td>บัญชี TikTok ธุรกิจ และสิทธิ์ใช้งานข้อความขั้นสูงจาก TikTok</td>
+          <td>TikTok มีช่องทางเชื่อมข้อความสำหรับธุรกิจ แต่เปิดไม่ครบทุกประเทศ ยังไม่ได้ยืนยันว่าบัญชีในไทยของเราเปิดได้ ทางสำรองคือรับรายชื่อจากฟอร์มโฆษณา TikTok หรือใช้ผู้ให้บริการกลาง</td>
+          <td><span class="pill check">ต้องตรวจสอบก่อน</span></td>
+        </tr>
+        <tr>
+          <td><span class="chan-name"><span class="dot web"></span>ฟอร์มโฆษณา / เว็บ</span></td>
+          <td>ไม่มีแชท ทีมโทรหรือรอลูกค้าทัก</td>
+          <td>ฟอร์มบนเว็บทำได้เลย ฟอร์มโฆษณาต้องเชื่อมบัญชีโฆษณา</td>
+          <td>ระบบเปิดการ์ดใหม่พร้อมชื่อและเบอร์ แล้วแจ้งทีมทาง Telegram</td>
+          <td><span class="pill ok">พร้อมทำ (เว็บ)</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">คอมเมนต์ใต้โพสต์ Facebook, Instagram และ TikTok ดึงเข้ากล่องเดียวกันได้ในระยะหลัง ช่องทางอื่น เช่น WhatsApp เสียบเพิ่มได้ด้วยตัวแปลงแบบเดียวกัน</p>
+</section>
+
+<section aria-labelledby="s-model">
+  <h2 id="s-model">ฐานข้อมูลต้องเปลี่ยนอะไร</h2>
+  <p class="sub">ข้อมูลเดิมไม่หาย ลูกค้า 35 รายที่มีอยู่จะได้ "ตัวตน LINE" คนละ 1 รายการโดยอัตโนมัติ การ์ดและแชทเดิมเปิดดูได้เหมือนเดิม</p>
+  <div class="model">
+    <div class="card"><h3>การ์ดลูกค้า</h3><p>ใช้ของเดิม เลิกผูกตายกับ LINE บัญชีเดียว</p><span class="mono">leads</span></div>
+    <div class="card"><h3>ตัวตนแต่ละช่องทาง <span class="pill new">ใหม่</span></h3><p>บัญชีของลูกค้าในแต่ละช่องทาง หลายรายการชี้มาที่การ์ดใบเดียว</p><span class="mono">channel_identities</span></div>
+    <div class="card"><h3>ข้อความ</h3><p>เพิ่มช่องทาง คนตอบ และสถานะการส่ง (ส่งแล้ว หรือส่งไม่สำเร็จ)</p><span class="mono">messages</span></div>
+    <div class="card"><h3>บัญชีที่เชื่อม <span class="pill new">ใหม่</span></h3><p>เพจและ OA ที่ต่อเข้าระบบ กุญแจเก็บในตู้นิรภัยของ Supabase</p><span class="mono">channel_accounts</span></div>
+    <div class="card"><h3>หัวข้อและคำถาม <span class="pill new">ใหม่</span></h3><p>สิ่งที่ลูกค้าถาม เรื่องที่ AI ตอบไม่ได้ คำตอบของแอดมิน และสถานะอนุมัติ มีสำเนาใน Google Sheets และ Lark Base</p><span class="mono">chat_topics</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="s-steps">
+  <h2 id="s-steps">ลำดับการทำ</h2>
+  <ol class="steps">
+    <li class="card"><div>
+      <span class="head"><h3>ตอบ LINE จากหน้า Staff และวางฐานหลายช่องทาง</h3><span class="pill ok">เริ่มได้เลย</span></span>
+      <p>เพิ่มช่องพิมพ์ตอบ บันทึกข้อความขาออก ปรับฐานข้อมูลตามแบบข้างบน และทำกล่องรวม ระยะนี้ใช้ LINE ที่เชื่อมอยู่แล้ว ไม่ต้องรอใครอนุมัติ ทีมได้ใช้ของจริงก่อนช่องทางอื่นมา ระบบเริ่มแจ้งแอดมินให้ Takeover เมื่อ AI ตอบไม่ได้ และเริ่มจดสมุดฝึกลง Google Sheets ตั้งแต่ระยะนี้ เพราะต้องมีช่องตอบใน Connect ก่อน ระบบจึงจะเห็นว่าแอดมินตอบอย่างไร</p>
+    </div></li>
+    <li class="card"><div>
+      <span class="head"><h3>Facebook Messenger และ Instagram DM</h3><span class="pill wait">รอ Meta อนุมัติ</span></span>
+      <p>ยื่นเรื่องกับ Meta ตั้งแต่วันแรกคู่ขนานกับระยะ 1 เพราะเวลารออนุมัติคุมไม่ได้ เมื่อผ่านแล้วเสียบตัวแปลงของสองช่องทางนี้เข้ากล่องเดิม</p>
+    </div></li>
+    <li class="card"><div>
+      <span class="head"><h3>TikTok ฟอร์มโฆษณา และคอมเมนต์</h3><span class="pill check">ขึ้นกับผลตรวจสอบ</span></span>
+      <p>เริ่มจากรับรายชื่อจากฟอร์มโฆษณา ซึ่งทำได้แน่กว่า ส่วนแชท TikTok ทำเมื่อยืนยันได้ว่าบัญชีของเราเปิดใช้ได้</p>
+    </div></li>
+    <li class="card"><div>
+      <span class="head"><h3>ให้ AI ตอบเองในเรื่องที่อนุมัติ</h3><span class="pill new">ทางเลือก</span></span>
+      <p>เมื่อทีมใช้ร่างของ AI ไปสักระยะและเห็นว่าเรื่องไหนตอบถูกสม่ำเสมอ ค่อยเปิดให้ AI ส่งเองเฉพาะเรื่องนั้น เช่น ตอบรับนอกเวลาทำการ</p>
+    </div></li>
+  </ol>
+</section>
+
+<section aria-labelledby="s-decide">
+  <h2 id="s-decide">เรื่องที่ต้องให้ Indy ตัดสิน</h2>
+  <ol class="card decide">
+    <li><h3>ทีมจะตอบลูกค้าที่ไหน</h3>
+      <p>ถ้าตอบทั้งใน Connect และ chat.line.biz ประวัติแชทจะขาดช่วง และวันนี้ทีมใช้ Note กับแท็ก 01–05 ใน chat.line.biz เป็นสถานะงานอยู่</p>
+      <p class="rec"><b>แนะนำ:</b> ย้ายมาตอบใน Connect ที่เดียว และใช้สถานะในการ์ดแทนแท็ก</p></li>
+    <li><h3>จะเชื่อมเพจและบัญชีไหน</h3>
+      <p>ต้องรู้ชื่อเพจ Facebook บัญชี Instagram และ TikTok ที่จะใช้ และใครเป็นแอดมินที่ล็อกอินอนุมัติได้</p>
+      <p class="rec"><b>แนะนำ:</b> เริ่มจากเพจหลักที่ยิงโฆษณาอยู่ 1 เพจก่อน</p></li>
+    <li><h3>ต่อกับแพลตฟอร์มเอง หรือใช้ผู้ให้บริการกลาง</h3>
+      <p>ต่อเองไม่มีค่ารายเดือน แต่ต้องผ่านการอนุมัติของแต่ละแพลตฟอร์ม ผู้ให้บริการกลางเปิดใช้ได้เร็วกว่า มีค่ารายเดือน และข้อมูลแชทวิ่งผ่านระบบของเขา</p>
+      <p class="rec"><b>แนะนำ:</b> LINE และ Meta ต่อเอง ส่วน TikTok รอผลตรวจสอบก่อนเลือก</p></li>
+    <li><h3>AI ส่งเองได้ไหม</h3>
+      <p>รอบแรก AI ไม่ส่งข้อความหาลูกค้าเองเลย ทุกข้อความคนเป็นคนกดส่ง เรื่องที่ AI ตอบไม่ได้ ระบบแจ้งแอดมินให้ Takeover ต้องตัดสินว่าแจ้งใครบ้าง ถ้าไม่มีคนรับเรื่องภายในกี่นาทีจึงเตือนซ้ำ และใครรับเรื่องนอกเวลาทำการ</p>
+      <p class="rec"><b>แนะนำ:</b> คงแบบนี้จนจบระยะ 2 เมื่อสมุดฝึกมีคำตอบที่อนุมัติมากพอ ค่อยเปิดให้ AI ตอบเองทีละเรื่องในระยะ 4</p></li>
+    <li><h3>แพ็กเกจ LINE OA</h3>
+      <p>เมื่อทีมตอบผ่านระบบ ข้อความส่วนใหญ่จะนับโควตารายเดือน ต้องดูยอดข้อความจริงต่อเดือนก่อนเลือกแพ็กเกจ</p>
+      <p class="rec"><b>แนะนำ:</b> ให้ระบบนับยอดในระยะ 1 สองสัปดาห์แรก แล้วเลือกแพ็กเกจจากตัวเลขจริง</p></li>
+    <li><h3>Google Sheets และ Lark Base ตัวไหน</h3>
+      <p>ต้องรู้ว่าสมุดฝึกจะอยู่ใน Sheet ไหน (สร้างใหม่หรือใช้ไฟล์ที่มี) สำเนาจะไปอยู่ใน Lark Base ตัวไหน และใครเป็นคนอนุมัติคำตอบ</p>
+      <p class="rec"><b>แนะนำ:</b> สร้าง Sheet ใหม่ 1 ไฟล์สำหรับเรื่องนี้ ให้อนุมัติใน Sheet ที่เดียว ส่วน Lark Base เป็นสำเนาไว้ดู และให้คนเดียวเป็นผู้อนุมัติ</p></li>
+  </ol>
+</section>
+
+<section aria-labelledby="s-before">
+  <h2 id="s-before">สิ่งที่ต้องเคลียร์ก่อนเริ่มสร้าง</h2>
+  <ul class="plain">
+    <li><b>โค้ดหน้าเว็บต้นทาง</b> Vercel ระบุว่าหน้า Staff ถูกส่งขึ้นจาก GitHub <span class="mono">indyholdings/liff-app</span> กิ่ง <span class="mono">claude/gallant-planck-r1os5t</span> เครื่องนี้ยังไม่มีสำเนา ต้องดึงลงมาและเทียบกับของที่ใช้งานจริงก่อนแก้</li>
+    <li><b>งานค้างสองชุดที่ยังไม่ขึ้นระบบ</b> ระบบอนุมัติบัญชีก่อนให้สิทธิ์ (Access Hub ฉบับ 2) และ Note สถานะสำหรับ LINE (9 ธ.ค.) ต้องตัดสินว่าจะขึ้นก่อน หรือรวมเข้ารอบนี้ ถ้าทีมย้ายมาตอบใน Connect งาน Note จะจำเป็นน้อยลง</li>
+    <li><b>การใช้งานของทีม</b> วันนี้ยังไม่มีการ์ดใบไหนผูกกับแชทใน chat.line.biz (0 จาก 35) การตอบได้ในหน้าเดียวจึงเป็นเหตุผลหลักที่จะทำให้ทีมเปิด Connect ทุกวัน</li>
+  </ul>
+</section>
+
+<section aria-labelledby="s-ref">
+  <h2 id="s-ref">ส่วนที่ยังไม่เอามาจากเว็บตัวอย่าง</h2>
+  <ul class="plain">
+    <li><b>AI โทรหาลูกค้าอัตโนมัติ (Robocall)</b> ไม่อยู่ในรอบนี้ เป็นระบบโทรศัพท์อีกชุดหนึ่งที่มีต้นทุนและกติกาของตัวเอง</li>
+    <li><b>สมุดคำรับปาก</b> Connect มีนัดติดตามลูกค้าอยู่แล้ว ต่อยอดให้ AI จดสิ่งที่ทีมรับปากไว้ในแชทได้ภายหลัง</li>
+    <li><b>AI ตอบเองทุกช่องทาง</b> อยู่ในระยะ 4 หลังทีมมั่นใจในร่างของ AI</li>
+  </ul>
+</section>
+
+<footer>
+  <span>ที่มาของข้อจำกัดช่องทาง ตรวจเมื่อ 11 ธ.ค. 2569 ข้อของ TikTok และข่าวการเปลี่ยนโควตาข้อความตอบของ LINE ไทยในปี 2570 มาจากแหล่งรอง ต้องยืนยันกับต้นทางก่อนลงมือ</span>
+  <ul>
+    <li><a href="https://developers.line.biz/en/docs/messaging-api/pricing/">LINE Developers: Messaging API pricing</a></li>
+    <li><a href="https://developers.facebook.com/documentation/business-messaging/messenger-platform/policy">Meta: Messenger Platform and IG Messaging API policy</a></li>
+    <li><a href="https://developers.facebook.com/documentation/development/features-reference/human-agent">Meta: Human Agent</a></li>
+    <li><a href="https://ads.tiktok.com/help/article/marketing-api">TikTok: API for Business</a></li>
+    <li><a href="https://skysealabs.com/showcase">Skysealabs: วิธีทำงาน (เว็บตัวอย่าง)</a></li>
+  </ul>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  var CH = {
+    line: { name: 'LINE', cls: 'line' }, fb: { name: 'Messenger', cls: 'fb' },
+    ig: { name: 'Instagram', cls: 'ig' }, tt: { name: 'TikTok', cls: 'tt' }, web: { name: 'ฟอร์มโฆษณา', cls: 'web' }
+  };
+  var DATA = [
+    { id: 'e', name: 'คุณอรทัย จ.', last: 'line', time: '10:58', stage: 'ส่งทรัพย์แล้ว',
+      takeover: 'ลูกค้าขอต่อราคา เป็นเรื่องที่ต้องให้คนตัดสินใจ AI จึงไม่ได้ตอบ และยังไม่มีข้อความใดถูกส่งหาลูกค้า',
+      kv: [['งบ', '18,000/เดือน'], ['ทำเล', 'อ่อนนุช'], ['ห้อง', '1 ห้องนอน'], ['ทรัพย์', 'ส่งไปแล้ว 2 ห้อง']],
+      links: [['line', 'ผูกแล้ว']],
+      via: [['line', 'ตอบได้ตลอด · นับโควตา', true]],
+      draft: '',
+      msgs: [
+        { ch: 'line', dir: 'out', text: 'ส่งรายละเอียดห้องที่อ่อนนุชให้ 2 ห้องครับ', meta: 'เมื่อวาน 17:30 · ตอบโดย ทิม' },
+        { ch: 'line', dir: 'in', text: 'ห้องแรกต่อราคาได้อีกไหมคะ', meta: 'วันนี้ 10:58' }
+      ] },
+    { id: 'a', name: 'คุณพิมพ์ชนก ว.', last: 'ig', time: '10:42', stage: 'รู้ความต้องการ',
+      kv: [['งบ', '15,000/เดือน'], ['ทำเล', 'ใกล้ BTS กรุงธนบุรี'], ['ห้อง', '1 ห้องนอน'], ['ย้ายเข้า', 'ต้นเดือน ม.ค.']],
+      links: [['line', 'ผูกแล้ว'], ['ig', 'ผูกแล้ว'], ['fb', 'ยังไม่มี']],
+      via: [['ig', 'เหลือ 21 ชม.', true], ['line', 'ตอบได้ตลอด · นับโควตา', true]],
+      draft: 'สวัสดีครับคุณพิมพ์ชนก ห้อง 1 ห้องนอนใกล้ BTS กรุงธนบุรีในงบ 15,000 ตอนนี้มีว่าง 2 ห้องครับ สะดวกให้ส่งรูปและรายละเอียดทางนี้เลยไหมครับ',
+      msgs: [
+        { ch: 'line', dir: 'in', text: 'สนใจคอนโดให้เช่าแถวกรุงธนบุรีค่ะ งบประมาณ 15,000', meta: '2 ธ.ค. 14:05' },
+        { ch: 'line', dir: 'out', text: 'ได้เลยครับ ขอทราบช่วงที่ต้องการย้ายเข้าด้วยครับ', meta: '2 ธ.ค. 14:11 · ตอบโดย ทิม' },
+        { ch: 'line', dir: 'in', text: 'ต้นเดือนมกราค่ะ', meta: '2 ธ.ค. 14:20' },
+        { ch: 'ig', dir: 'in', text: 'ห้องที่ลงในโพสต์ล่าสุดยังว่างไหมคะ ที่เคยคุยไว้ในไลน์ค่ะ', meta: 'วันนี้ 10:42' }
+      ] },
+    { id: 'b', name: 'Mr. Daniel K.', last: 'fb', time: '09:15', stage: 'ส่งทรัพย์แล้ว',
+      kv: [['งบ', '35,000/เดือน'], ['ทำเล', 'สาทร'], ['ห้อง', '2 ห้องนอน'], ['สัญชาติ', 'ต่างชาติ']],
+      links: [['fb', 'ผูกแล้ว'], ['line', 'ยังไม่มี']],
+      via: [['fb', 'เหลือ 3 ชม.', true]],
+      draft: 'Hi Daniel, yes, the Sathorn unit is still available. Would Saturday 2 pm work for a viewing?',
+      msgs: [
+        { ch: 'fb', dir: 'in', text: 'Hi, is the 2-bedroom in Sathorn still available?', meta: 'เมื่อวาน 12:02' },
+        { ch: 'fb', dir: 'out', text: 'Hello Daniel, it is. I have sent the details and photos.', meta: 'เมื่อวาน 12:20 · ตอบโดย มายด์' },
+        { ch: 'fb', dir: 'in', text: 'Looks good. Can I see it this weekend?', meta: 'เมื่อวาน 12:31' }
+      ] },
+    { id: 'c', name: 'คุณธนากร ส.', last: 'web', time: 'เมื่อวาน', stage: 'ใหม่',
+      kv: [['เบอร์', '08x-xxx-2214'], ['สนใจ', 'ฝากขายคอนโด'], ['มาจาก', 'ฟอร์มโฆษณา TikTok']],
+      links: [['web', 'ฟอร์มโฆษณา'], ['line', 'ยังไม่มี']],
+      via: [],
+      merge: 'เบอร์โทรนี้ตรงกับการ์ด "ธนากร (LINE)" ที่ทักไว้เมื่อ 28 พ.ย.',
+      draft: '',
+      msgs: [
+        { ch: 'web', dir: 'in', text: 'กรอกฟอร์ม: ต้องการฝากขายคอนโด 1 ห้องนอน ย่านพระราม 9', meta: 'เมื่อวาน 18:40' }
+      ] },
+    { id: 'd', name: 'คุณศิริพร ม.', last: 'line', time: 'เมื่อวาน', stage: 'นัดดูทรัพย์',
+      kv: [['งบ', '3 ล้าน'], ['ทำเล', 'บางนา'], ['ห้อง', 'Studio'], ['นัด', 'เสาร์ 13 ธ.ค. 11:00']],
+      links: [['line', 'ผูกแล้ว']],
+      via: [['line', 'ตอบได้ตลอด · นับโควตา', true]],
+      draft: 'เรียนคุณศิริพร ยืนยันนัดดูห้องวันเสาร์ที่ 13 ธ.ค. เวลา 11:00 น. ครับ เจอกันที่ล็อบบี้โครงการครับ',
+      msgs: [
+        { ch: 'line', dir: 'in', text: 'เสาร์นี้ 11 โมงสะดวกค่ะ', meta: 'เมื่อวาน 16:02' }
+      ] }
+  ];
+
+  var state = { filter: 'all', current: 'a', via: {} };
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function dot(ch) { return el('span', 'dot ' + CH[ch].cls); }
+  function cur() { return DATA.filter(function (d) { return d.id === state.current; })[0]; }
+
+  function renderFilters() {
+    var box = $('filters'); box.textContent = '';
+    [['all', 'ทั้งหมด']].concat(Object.keys(CH).map(function (k) { return [k, CH[k].name]; })).forEach(function (f) {
+      var b = el('button', 'chip'); b.type = 'button';
+      if (f[0] !== 'all') b.appendChild(dot(f[0]));
+      b.appendChild(document.createTextNode(f[1]));
+      b.setAttribute('aria-pressed', String(state.filter === f[0]));
+      b.addEventListener('click', function () { state.filter = f[0]; renderFilters(); renderConvs(); });
+      box.appendChild(b);
+    });
+  }
+
+  function renderConvs() {
+    var box = $('convs'); box.textContent = '';
+    var rows = DATA.filter(function (d) {
+      return state.filter === 'all' || d.links.some(function (l) { return l[0] === state.filter && l[1] !== 'ยังไม่มี'; });
+    });
+    if (!rows.length) { box.appendChild(el('p', 'note', 'ยังไม่มีลูกค้าจากช่องทางนี้')).style.padding = '14px'; return; }
+    rows.forEach(function (d) {
+      var b = el('button', 'conv'); b.type = 'button';
+      b.setAttribute('aria-current', String(d.id === state.current));
+      var top = el('span', 'conv-top'); top.appendChild(dot(d.last)); top.appendChild(el('span', null, d.name)); top.appendChild(el('time', null, d.time));
+      b.appendChild(top);
+      b.appendChild(el('span', 'conv-prev', d.msgs[d.msgs.length - 1].text));
+      var tags = el('span', 'conv-tags'); tags.appendChild(el('span', 'pill new', d.stage));
+      if (d.takeover) tags.appendChild(el('span', 'pill wait', 'รอ Takeover'));
+      b.appendChild(tags);
+      b.addEventListener('click', function () { state.current = d.id; $('reply-text').value = ''; renderAll(); });
+      box.appendChild(b);
+    });
+  }
+
+  function renderThread() {
+    var d = cur(), box = $('thread'); box.textContent = '';
+    var prev = null;
+    d.msgs.forEach(function (m) {
+      if (m.ch !== prev) { var s = el('span', 'sep'); s.appendChild(dot(m.ch)); s.appendChild(document.createTextNode('ทาง ' + CH[m.ch].name)); box.appendChild(s); prev = m.ch; }
+      var b = el('div', 'msg ' + m.dir, m.text); b.appendChild(el('small', null, m.meta)); box.appendChild(b);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderReply() {
+    var d = cur(), via = $('via'); via.textContent = '';
+    var picked = state.via[d.id] || (d.via[0] && d.via[0][0]);
+    d.via.forEach(function (v) {
+      var b = el('button', 'chip'); b.type = 'button'; b.appendChild(dot(v[0]));
+      b.appendChild(document.createTextNode(CH[v[0]].name + ' · ' + v[1]));
+      b.setAttribute('aria-pressed', String(picked === v[0]));
+      b.addEventListener('click', function () { state.via[d.id] = v[0]; renderReply(); });
+      via.appendChild(b);
+    });
+    var draft = $('draft'); draft.textContent = ''; draft.hidden = !d.draft && !d.takeover && !d.taken;
+    if (d.takeover) {
+      draft.appendChild(el('b', null, 'รอแอดมิน Takeover'));
+      draft.appendChild(el('span', null, d.takeover));
+      var take = el('button', 'btn', 'รับเรื่อง'); take.type = 'button'; take.style.alignSelf = 'flex-start';
+      take.addEventListener('click', function () { d.takeover = ''; d.taken = true; renderAll(); $('reply-text').focus(); });
+      draft.appendChild(take);
+    } else if (d.taken) {
+      draft.appendChild(el('b', null, 'คุณรับเรื่องนี้แล้ว'));
+      draft.appendChild(el('span', null, 'พิมพ์ตอบลูกค้าได้เลย คำตอบของคุณจะถูกจดลงสมุดฝึกคู่กับคำถามนี้'));
+    }
+    if (d.draft) {
+      draft.appendChild(el('b', null, 'AI ร่างไว้ให้'));
+      draft.appendChild(el('span', null, d.draft));
+      var use = el('button', 'btn ghost', 'ใช้ร่างนี้'); use.type = 'button'; use.style.alignSelf = 'flex-start';
+      use.addEventListener('click', function () { $('reply-text').value = d.draft; $('reply-text').focus(); });
+      draft.appendChild(use);
+    }
+    var none = !d.via.length;
+    $('send').disabled = none; $('reply-text').disabled = none;
+    $('blocked').textContent = none ? 'ลูกค้ารายนี้มาจากฟอร์ม ยังไม่มีแชทให้ตอบ โทรหาลูกค้า หรือรวมกับการ์ดที่มีแชทอยู่' : '';
+    if (!none && !via.firstChild) via.textContent = '-';
+  }
+
+  function renderLead() {
+    var d = cur(), box = $('lead'); box.textContent = '';
+    box.appendChild(el('h4', null, d.name));
+    box.appendChild(el('span', 'pill new', d.stage)).style.alignSelf = 'flex-start';
+    var dl = el('dl', 'kv'); d.kv.forEach(function (r) { dl.appendChild(el('dt', null, r[0])); dl.appendChild(el('dd', null, r[1])); }); box.appendChild(dl);
+    box.appendChild(el('span', 'cap-label', 'ช่องทางของลูกค้าคนนี้'));
+    var links = el('div', 'links');
+    d.links.forEach(function (l) { var row = el('div'); row.appendChild(dot(l[0])); row.appendChild(el('span', null, CH[l[0]].name)); row.appendChild(el('span', null, l[1])); links.appendChild(row); });
+    box.appendChild(links);
+    if (d.merge) {
+      var m = el('div', 'merge'); m.appendChild(el('span', null, d.merge));
+      var mb = el('button', 'btn', 'รวมเป็นการ์ดเดียว'); mb.type = 'button';
+      mb.addEventListener('click', function () {
+        d.merge = ''; d.links = [['web', 'ฟอร์มโฆษณา'], ['line', 'ผูกแล้ว']]; d.via = [['line', 'ตอบได้ตลอด · นับโควตา', true]];
+        d.msgs.unshift({ ch: 'line', dir: 'in', text: 'มีคอนโดอยากฝากขายครับ ต้องทำยังไง', meta: '28 พ.ย. 20:15' });
+        renderAll();
+      });
+      m.appendChild(mb); box.appendChild(m);
+    }
+  }
+
+  $('send').addEventListener('click', function () {
+    var d = cur(), text = $('reply-text').value.trim();
+    if (!text || !d.via.length) { $('reply-text').focus(); return; }
+    var ch = state.via[d.id] || d.via[0][0];
+    d.msgs.push({ ch: ch, dir: 'out', text: text, meta: 'เมื่อสักครู่ · ตอบโดย คุณ (ตัวอย่าง)' });
+    d.last = ch; d.time = 'เมื่อสักครู่'; d.draft = ''; d.takeover = ''; d.taken = false; $('reply-text').value = '';
+    renderAll();
+  });
+
+  function renderAll() { renderConvs(); renderThread(); renderReply(); renderLead(); }
+  renderFilters(); renderAll();
+})();
+</script>
+</body>
+</html>
