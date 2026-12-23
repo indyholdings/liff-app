@@ -77,8 +77,21 @@
   const STAGE_KEYS = ['new', 'interested', 'quoted', 'awaiting_payment', 'paid', 'booked', 'won', 'lost', 'spam'];
   const MEDIA_KEYS = ['slip', 'product', 'before_after', 'document', 'other'];
   const PAY_KEYS = ['transfer', 'cod', 'installment'];
+  // Where customers write in. `send` is the line under the reply box.
+  const CHANNELS = {
+    line: { label: 'LINE', send: 'ส่งทาง LINE ในชื่อ OA · นับโควตาข้อความ', max: 5000 },
+    messenger: { label: 'Facebook', send: 'ส่งทาง Facebook Messenger ในชื่อเพจ · ตอบได้ภายใน 24 ชม. หลังลูกค้าทัก', max: 2000 },
+  };
+  const channelOf = (lead) => (lead && CHANNELS[lead.channel] ? lead.channel : 'line');
+  /** The channel mark on a chat. Shown only where the deployment has more than one channel. */
+  function channelTag(lead) {
+    if (CONFIG.channels.length < 2) return null;
+    const id = channelOf(lead);
+    return h('span', { class: 'sc-ch sc-ch-' + id, 'data-sc': 'channel-tag', 'data-channel': id }, CHANNELS[id].label);
+  }
   const RETAIL_CONFIG = {
     profile: 'retail',
+    channels: ['line'],
     stages: [
       { key: 'new', label: 'ใหม่' },
       { key: 'interested', label: 'สนใจ' },
@@ -149,6 +162,7 @@
     CONFIG = {
       profile: str(raw.profile) || base.profile,
       takeover: raw.takeover === true,
+      channels: (Array.isArray(raw.channels) ? raw.channels.filter((c, i, a) => CHANNELS[c] && a.indexOf(c) === i) : []).concat(['line']).filter((c, i, a) => a.indexOf(c) === i),
       stages: complete(keyed(raw.stages, STAGE_KEYS, base.stages), base.stages),
       detail_fields: fields,
       media_categories: complete(keyed(raw.media_categories, MEDIA_KEYS, base.media_categories), base.media_categories),
@@ -690,7 +704,7 @@
         back,
         avatar(l),
         h('div', { class: 'sc-ident-text' },
-          h('div', { class: 'sc-name', 'data-sc': 'lead-name' }, leadName(l)),
+          h('div', { class: 'sc-name', 'data-sc': 'lead-name' }, leadName(l), channelTag(l)),
           sub),
         assign);
     }
@@ -1046,8 +1060,17 @@
         this.replyErr,
         this.replyInput,
         h('div', { class: 'sc-reply-row' },
-          h('span', { class: 'sc-muted sc-small' }, 'ส่งทาง LINE ในชื่อ OA · นับโควตาข้อความ'),
+          (this.replyVia = h('span', { class: 'sc-muted sc-small', 'data-sc': 'reply-via' })),
           this.replyBtn));
+      this.syncChannel();
+    }
+
+    /** The reply goes out on the channel the customer wrote on; the box says which. */
+    syncChannel() {
+      const ch = CHANNELS[channelOf(this.lead)];
+      this.replyVia.textContent = ch.send;
+      this.replyInput.maxLength = ch.max;
+      this.replyBox.dataset.channel = channelOf(this.lead);
     }
 
     useDraft(text) {
@@ -2015,6 +2038,11 @@
       this.timer = null;
       this.showBack = !!(opts && opts.back);
 
+      // 'all', or one channel. The menu is there only when the deployment has more than one.
+      this.channel = 'all';
+      this.channelCounts = {};
+      this.channelsEl = CONFIG.channels.length > 1
+        ? h('div', { class: 'sc-chbar', role: 'group', 'aria-label': 'เลือกช่องทาง', 'data-sc': 'inbox-channels' }) : null;
       this.tabsEl = h('div', { class: 'sc-tabs', role: 'tablist', 'aria-label': 'กรองรายชื่อลูกค้า', 'data-sc': 'inbox-tabs' });
       this.listEl = h('div', { 'data-sc': 'inbox-list' });
       this.search = h('input', { class: 'sc-input', type: 'search', placeholder: 'ค้นหาชื่อ / เบอร์โทร', 'aria-label': 'ค้นหาลูกค้า', 'data-sc': 'inbox-search' });
@@ -2029,6 +2057,7 @@
           back,
           h('div', { class: 'sc-searchbox' }, icon('search'), this.search),
           iconBtn('refresh', 'รีเฟรช', () => this.load())),
+        this.channelsEl,
         this.tabsEl);
       this.el = h('div', { 'data-sc': 'inbox' }, tools, this.listEl);
       this.renderTabs();
@@ -2045,7 +2074,24 @@
     destroy() { this.onHide(); }
     refresh() { return this.load(); }
 
+    renderChannels() {
+      if (!this.channelsEl) return;
+      const of = (id) => this.channelCounts[id] || { total: 0, takeover: 0 };
+      const sum = (key) => CONFIG.channels.reduce((s, id) => s + (Number(of(id)[key]) || 0), 0);
+      const item = (id, label, total, waiting) => h('button', {
+        type: 'button', class: 'sc-chitem' + (id !== 'all' ? ' sc-ch-' + id : '') + (this.channel === id ? ' sc-on' : ''),
+        'aria-pressed': this.channel === id ? 'true' : 'false', 'data-channel': id,
+        onclick: () => { if (this.channel !== id) { this.channel = id; this.renderChannels(); this.load(); } },
+      }, h('span', { class: 'sc-chname' }, label),
+        this.loadedOnce ? h('span', { class: 'sc-count' }, total) : null,
+        waiting > 0 ? h('span', { class: 'sc-badge', title: 'รอ Takeover' }, waiting) : null);
+      fill(this.channelsEl,
+        item('all', 'ทุกช่องทาง', sum('total'), 0),
+        CONFIG.channels.map((id) => item(id, CHANNELS[id].label, of(id).total, of(id).takeover)));
+    }
+
     renderTabs() {
+      this.renderChannels();
       const total = Object.values(this.counts).reduce((s, n) => s + (Number(n) || 0), 0);
       const tab = (id, label, n) => h('button', {
         type: 'button', role: 'tab', class: 'sc-tab' + (this.tab === id ? ' sc-on' : ''),
@@ -2070,6 +2116,7 @@
     query(offset) {
       const p = new URLSearchParams({ limit: '50', offset: String(offset) });
       if (this.q) p.set('q', this.q);
+      if (this.channel !== 'all') p.set('channel', this.channel);
       if (this.tab === 'due') p.set('due', '1');
       else if (this.tab === 'takeover') p.set('takeover', '1');
       else if (this.tab !== 'all') p.set('stage', this.tab);
@@ -2101,6 +2148,7 @@
         this.counts = r.counts || {};
         this.dueCount = Number(r.due_count) || 0;
         this.takeoverCount = Number(r.takeover_count) || 0;
+        this.channelCounts = r.channel_counts || {};
         this.loadedOnce = true;
         this.app.setDueCount(this.dueCount);
         this.renderTabs();
@@ -2117,6 +2165,7 @@
         const text = this.q ? 'ไม่พบลูกค้าที่ตรงกับ "' + this.q + '"'
           : this.tab === 'due' ? 'ไม่มีลูกค้าที่ถึงเวลาต้องตาม'
             : this.tab === 'takeover' ? 'ไม่มีแชทที่รอ Takeover'
+            : this.tab === 'all' && this.channel === 'messenger' ? 'ยังไม่มีแชทจาก Facebook — แชทจะเข้ามาเมื่อมีคนทักเพจ (แอดมินเชื่อมเพจได้ที่ ตั้งค่า → เชื่อมระบบ)'
             : this.tab === 'all' ? 'ยังไม่มีลูกค้า — การ์ดจะถูกสร้างเมื่อมีคนทัก LINE OA เข้ามา'
               : 'ไม่มีลูกค้าในสถานะ "' + stageLabel(this.tab) + '"';
         fill(this.listEl, emptyState('ว่าง', text));
@@ -2125,7 +2174,7 @@
       const rows = this.leads.map((l) => h('button', { type: 'button', class: 'sc-row', 'data-lead-id': l.id, onclick: () => this.app.openLead(l.id) },
         avatar(l),
         h('div', { class: 'sc-row-main' },
-          h('div', { class: 'sc-row-name' }, leadName(l)),
+          h('div', { class: 'sc-row-name' }, leadName(l), this.channel === 'all' ? channelTag(l) : null),
           this.rowMeta(l),
           h('div', { class: 'sc-row-preview' }, l.last_message_preview || l.ai_summary || l.phone || '—')),
         h('div', { class: 'sc-row-side' },
@@ -2551,25 +2600,46 @@
           hint: 'console.anthropic.com → API keys → Create key (ขึ้นต้นด้วย sk-ant-)' },
         { field: 'telegram_bot_token', name: 'SIDECAR_TELEGRAM_BOT_TOKEN', label: 'Telegram bot token (แจ้งเตือนฟรี)', optional: true,
           hint: 'Telegram → @BotFather → /mybots → เลือกบอท → API Token' },
-      ];
+      ].concat(CONFIG.channels.includes('messenger') ? [
+        { field: 'fb_page_token', name: 'SIDECAR_FB_PAGE_TOKEN', label: 'Facebook Page access token', optional: true, group: 'facebook',
+          hint: 'Meta for Developers → แอปของคุณ → Messenger → Generate access tokens → เลือกเพจ → Generate' },
+        { field: 'fb_app_secret', name: 'SIDECAR_FB_APP_SECRET', label: 'Meta App secret', optional: true, group: 'facebook',
+          hint: 'แอปเดียวกัน → App settings → Basic → App secret (32 ตัว)' },
+      ] : []);
       const LINKS = {
         line_channel_secret: 'https://developers.line.biz/console/',
         line_channel_access_token: 'https://developers.line.biz/console/',
         anthropic_api_key: 'https://console.anthropic.com/settings/keys',
         telegram_bot_token: 'https://t.me/BotFather',
+        fb_page_token: 'https://developers.facebook.com/apps/',
+        fb_app_secret: 'https://developers.facebook.com/apps/',
+      };
+      // What Meta asks for when the webhook is entered in the app dashboard.
+      const facebookBox = (m) => {
+        if (!m || !CONFIG.channels.includes('messenger')) return null;
+        const copyField = (label, value, sc) => h('label', { class: 'sc-field' }, h('span', { class: 'sc-label' }, label),
+          h('input', { class: 'sc-input', type: 'text', readOnly: true, value, 'data-sc': sc, onfocus: (e) => e.currentTarget.select() }));
+        return h('div', { class: 'sc-stack sc-fbbox', 'data-sc': 'connect-facebook' },
+          h('div', { class: 'sc-label' }, 'Facebook Page (Messenger)'),
+          h('div', { class: m.connected ? 'sc-alert-on' : 'sc-muted sc-small', 'data-sc': m.connected ? 'facebook-on' : 'facebook-off' },
+            m.connected ? [icon('check'), h('span', null, 'เชื่อมเพจแล้ว' + (m.page_name ? ' · ' + m.page_name : ''))]
+              : 'ยังไม่ได้เชื่อม: วาง Page access token และ App secret ด้านล่าง แล้วใส่ 2 ค่านี้ในหน้า Webhooks ของแอป Meta (Subscribe: messages, message_echoes)'),
+          copyField('Callback URL (ใส่ในแอป Meta)', String(app.api.getConfig().baseUrl || '').replace(/\/+$/, '') + (m.webhook_path || '/webhook/messenger'), 'facebook-webhook'),
+          copyField('Verify token (ใส่ในแอป Meta)', m.verify_token || '', 'facebook-verify'));
       };
       const draw = (r) => {
         const set = r.secrets || {};
         const done = FIELDS.every((f) => f.optional || set[f.name]);
         const inputs = {};
-        const rows = FIELDS.map((f) => {
+        const row = (f) => {
           inputs[f.field] = h('input', { class: 'sc-input', type: 'password', autocomplete: 'off', spellcheck: 'false',
             placeholder: set[f.name] ? 'ตั้งไว้แล้ว · วางค่าใหม่เพื่อเปลี่ยน' : 'วางค่าที่นี่', 'data-sc': 'connect-' + f.field });
           return h('label', { class: 'sc-field' },
             h('span', { class: 'sc-label' }, set[f.name] ? '✅ ' : '⬜ ', f.label),
             inputs[f.field],
             h('span', { class: 'sc-muted sc-small' }, f.hint, ' · ', h('a', { href: LINKS[f.field], target: '_blank', rel: 'noopener' }, 'เปิดหน้านั้น')));
-        });
+        };
+        const rows = [FIELDS.filter((f) => !f.group).map(row), facebookBox(r.messenger), FIELDS.filter((f) => f.group).map(row)];
         const save = h('button', { type: 'submit', class: 'sc-btn sc-primary', 'data-sc': 'connect-save' }, 'บันทึกและตรวจสอบ');
         fill(box,
           h('div', { class: done ? 'sc-alert-on' : 'sc-muted sc-small', 'data-sc': done ? 'connect-done' : 'connect-todo' },

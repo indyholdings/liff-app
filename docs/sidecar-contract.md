@@ -395,3 +395,24 @@ later analyses. Each change bumps `rev`; rows whose `rev` is ahead of `sheets_re
 JSON to the two webhook URLs (`{ source, key, shop, row }`), in parallel, after the change and again on every
 cron run until the endpoint answers 2xx. Phone numbers, e-mail addresses and long digit runs are masked in
 the copies. Supabase stays the source of truth; the Sheet and Lark are copies. Setup: `docs/training-log-setup.md`.
+
+## Facebook Messenger and the channel menu (v0.9)
+
+Migration `20261223000000_sidecar_messenger.sql` (additive): `leads.line_user_id` may be null and
+`leads.channel` (`line` by default) names the channel the customer writes on. A Messenger customer is found
+by `channel_identities (messenger, <page-scoped id>)`. `messages.line_message_id` holds Meta's `mid` for
+Messenger messages.
+
+| Route | Who | Notes |
+|---|---|---|
+| `GET /webhook/messenger` | Meta | webhook verification; answers `hub.challenge` when `hub.verify_token` equals the `messenger_verify_token` setting |
+| `POST /webhook/messenger` | Meta | signed with `X-Hub-Signature-256` (HMAC-SHA256 of the body, app secret). Stores customer messages and echoes of Page replies; 503 until the Page is connected |
+| `GET /api/leads?channel=line｜messenger` | signed in | filters the list; `counts`, `due_count` and `takeover_count` then cover that channel. Every answer carries `channel_counts: { <channel>: { total, takeover } }` |
+| `POST /api/leads/:id/messages` | signed in | goes out on the lead's own channel. Messenger: 2,000 characters; Meta refuses a send more than 24 hours after the customer's last message (502 `send_failed` with that reason) |
+| `GET｜PUT /api/admin/secrets` | admin | also takes `fb_page_token`, `fb_app_secret` and returns `messenger: { connected, page_name, verify_token, webhook_path }` |
+
+`GET /api/config` returns `channels` (`["line"]` for retail, `["line", "messenger"]` for real estate); the
+inbox shows the channel menu only with more than one. An echo (a reply sent from Meta Business Suite) is
+stored as an `out` message, ends the takeover and fills the waiting training rows as answered by
+"Facebook Page". Secrets: `SIDECAR_FB_PAGE_TOKEN`, `SIDECAR_FB_APP_SECRET` (dashboard or Vault). Setup:
+`docs/facebook-messenger-setup.md`.

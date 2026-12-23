@@ -1,6 +1,6 @@
 // Shared shapes. Mirrors docs/sidecar-contract.md.
 
-export const VERSION = "0.8.0";
+export const VERSION = "0.9.0";
 
 export const STAGES = [
   "new", "interested", "quoted", "awaiting_payment", "paid", "booked", "won", "lost", "spam",
@@ -25,6 +25,10 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const HANDOFF_REASONS = ["not_in_rules", "needs_human", "unclear"] as const;
 export type HandoffReason = (typeof HANDOFF_REASONS)[number];
 
+// Where a customer talks to the shop. A deployment lists the ones it uses in its profile.
+export const CHANNELS = ["line", "messenger"] as const;
+export type Channel = (typeof CHANNELS)[number];
+
 export const TOPIC_STATUSES = ["ai_drafted", "waiting", "answered", "approved", "rejected"] as const;
 export type TopicStatus = (typeof TOPIC_STATUSES)[number];
 
@@ -46,6 +50,8 @@ export interface ProfileConfig {
   profile: ProfileName;
   // The AI hands questions it cannot answer to a person, and keeps the training log.
   takeover: boolean;
+  // Channels the inbox separates. With one channel the inbox shows no channel menu.
+  channels: Channel[];
   stages: { key: Stage; label: string }[];
   detail_fields: DetailField[];
   media_categories: { key: MediaCategory; label: string }[];
@@ -57,7 +63,7 @@ export interface ProfileConfig {
 }
 
 export interface Lead {
-  id: number; line_user_id: string; chat_id: string | null;
+  id: number; line_user_id: string | null; channel: Channel; chat_id: string | null;
   display_name: string | null; picture_url: string | null;
   full_name: string | null; phone: string | null; address: string | null; postcode: string | null;
   stage: Stage; tags: string[]; interests: string[];
@@ -208,6 +214,18 @@ export interface Deps {
     // The OA's basic id ("@abc1234"), for the link that opens a chat with it.
     basicId?(): Promise<string | null>;
   };
+  // The shop's Facebook Page (Messenger). Absent until the Page token and the app secret are set.
+  messenger?: {
+    // The Meta app's secret; signs every webhook call.
+    appSecret: string;
+    // Sends a text to a customer (by page-scoped id); returns Meta's message id.
+    send(psid: string, text: string): Promise<string | null>;
+    getProfile(psid: string): Promise<{ displayName: string; pictureUrl?: string } | null>;
+    // Downloads an attachment a customer sent (the URL comes from a signed webhook call).
+    getContent(url: string): Promise<{ bytes: Uint8Array; contentType: string }>;
+    // The Page's name, for the settings screen.
+    pageName?(): Promise<string | null>;
+  };
   storage: {
     upload(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
     signedUrl(path: string, expiresSec: number): Promise<string>;
@@ -238,6 +256,8 @@ export interface Deps {
     checkAnthropicKey(key: string): Promise<boolean>;
     // The bot's username when Telegram accepts this bot token, null when it does not.
     checkTelegramToken(token: string): Promise<string | null>;
+    // The Page's name when Meta accepts this Page access token, null when it does not.
+    checkPageToken?(token: string): Promise<string | null>;
   };
   log?(message: string, detail?: unknown): void;
 }

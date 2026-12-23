@@ -76,6 +76,14 @@ export async function hmacSha256Base64(secret: string, body: string): Promise<st
   return toBase64(new Uint8Array(sig));
 }
 
+export async function hmacSha256Hex(secret: string, body: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)));
+  return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 // Compares without leaking where the strings differ. Length is not secret here
 // (signatures and hashes have a fixed length).
 export function timingSafeEqual(a: string, b: string): boolean {

@@ -8,6 +8,7 @@
 //
 // Dev-only route:
 //   POST /dev/line-message { userId, displayName?, text? , image?: { kind: "slip" | "product", amount? } }
+//   POST /dev/messenger-message { psid, displayName?, text }   (Globallink profile: a customer writes to the Facebook Page)
 //   GET  /dev/pushes       LINE alerts that would have gone to staff
 // It sends a correctly signed LINE webhook call through the real handler, so the
 // lead card updates the way it would in production (debounce is 300 ms here).
@@ -23,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 
 import { handle } from "../supabase/functions/sidecar/src/router.ts";
-import { hmacSha256Base64, normalizePhone, sha256Hex } from "../supabase/functions/sidecar/src/util.ts";
+import { hmacSha256Base64, normalizePhone, sha256Hex, hmacSha256Hex } from "../supabase/functions/sidecar/src/util.ts";
 import type {
   Analysis, Brain, ConversationInput, Deps, ImageAnalysis,
 } from "../supabase/functions/sidecar/src/types.ts";
@@ -603,7 +604,11 @@ await (ESTATE ? seedEstate() : seed());
 
 // ---- wiring ----
 
-const DEV_SECRET_NAMES = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY", "SIDECAR_TELEGRAM_BOT_TOKEN"];
+const DEV_SECRET_NAMES = ["SIDECAR_LINE_CHANNEL_SECRET", "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN", "ANTHROPIC_API_KEY", "SIDECAR_TELEGRAM_BOT_TOKEN",
+  "SIDECAR_FB_PAGE_TOKEN", "SIDECAR_FB_APP_SECRET"];
+// The stand-in Facebook Page of the Globallink dev server.
+const FB_APP_SECRET = "0123456789abcdef0123456789abcdef";
+const fbProfiles = new Map<string, { displayName: string }>();
 const devSecrets: Record<string, string> = {};
 
 const deps: Deps = {
@@ -650,7 +655,18 @@ const deps: Deps = {
     checkLineToken: async (token) => (token === "dev-good-token" ? "@devshop" : null),
     checkAnthropicKey: async (key) => key !== "sk-ant-revoked",
     checkTelegramToken: async (token) => (token.includes(":") ? "devshop_bot" : null),
+    checkPageToken: async (token) => (token.startsWith("EAA") ? "Dev Page" : null),
   },
+  // A stand-in Facebook Page: replies are printed instead of going to Messenger.
+  ...(ESTATE ? {
+    messenger: {
+      appSecret: FB_APP_SECRET,
+      send: async (psid: string, text: string) => { console.log(`[dev] Messenger → ${psid}\n${text}`); return `m_dev_out_${Date.now()}`; },
+      getProfile: async (psid: string) => fbProfiles.get(psid) ?? { displayName: `ลูกค้า FB ${psid.slice(-4)}` },
+      getContent: async () => ({ bytes: new Uint8Array(), contentType: "image/png" }),
+      pageName: async () => "Dev Page",
+    },
+  } : {}),
 };
 
 let counter = 0;
@@ -675,6 +691,25 @@ async function simulateLineMessage(body: any): Promise<Response> {
   return handle(new Request(`http://localhost:${PORT}/webhook`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-line-signature": await hmacSha256Base64(SECRET, raw) },
+    body: raw,
+  }), deps);
+}
+
+// POST /dev/messenger-message { psid, displayName?, text }: a customer writes to the Page.
+async function simulateMessengerMessage(body: any): Promise<Response> {
+  const psid = String(body.psid ?? "").trim();
+  if (!psid) return new Response(JSON.stringify({ ok: false, message: "psid is required" }), { status: 400 });
+  if (body.displayName) fbProfiles.set(psid, { displayName: String(body.displayName) });
+  const raw = JSON.stringify({
+    object: "page",
+    entry: [{ id: "DEVPAGE", messaging: [{
+      sender: { id: psid }, recipient: { id: "DEVPAGE" }, timestamp: Date.now(),
+      message: { mid: `m_dev_${Date.now()}_${++counter}`, text: String(body.text ?? "") },
+    }] }],
+  });
+  return handle(new Request(`http://localhost:${PORT}/webhook/messenger`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-hub-signature-256": "sha256=" + await hmacSha256Hex(FB_APP_SECRET, raw) },
     body: raw,
   }), deps);
 }
@@ -720,6 +755,8 @@ const server = createServer(async (req, res) => {
       response = Response.json({ ok: true, pushes });
     } else if (url.pathname === "/dev/line-message" && req.method === "POST") {
       response = await simulateLineMessage(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+    } else if (url.pathname === "/dev/messenger-message" && req.method === "POST") {
+      response = await simulateMessengerMessage(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
     } else if (req.method === "OPTIONS" || isApp(url.pathname)) {
       response = await handle(request, deps);
     } else {

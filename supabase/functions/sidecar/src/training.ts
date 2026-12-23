@@ -66,6 +66,14 @@ function payload(topic: Topic, key: string | null, shop: string) {
   };
 }
 
+// A person answered the customer (from the app, or on the channel itself): the
+// takeover is over and the answer goes to the training rows that were waiting.
+export async function closeWithReply(deps: Deps, leadId: number, text: string, by: string, now: Date): Promise<void> {
+  await repo.clearTakeover(deps.db, leadId, now);
+  const answered = await repo.answerWaitingTopics(deps.db, leadId, text, by, now);
+  if (answered.length) deps.defer(syncTopics(deps));
+}
+
 // Sends every row a copy has not seen in its current state. A copy that fails
 // keeps its rows for the next run; the other copy is not held back by it.
 export async function syncTopics(deps: Deps): Promise<{ sent: number; failed: number }> {

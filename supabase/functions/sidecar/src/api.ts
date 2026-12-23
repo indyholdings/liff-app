@@ -1,9 +1,9 @@
 // Staff API. Every route needs a staff token (or a LIFF id token bound to a
 // staff row), except minting a token, which needs the admin key.
 
-import type { Deps, Lead, Order, Staff, Stage, TopicStatus } from "./types.ts";
+import type { Channel, Deps, Lead, Order, Staff, Stage, TopicStatus } from "./types.ts";
 import {
-  LOCKABLE_FIELDS, MEDIA_CATEGORIES, ORDER_STATUSES, PAYMENT_METHODS, STAGES, TOPIC_STATUSES,
+  CHANNELS, LOCKABLE_FIELDS, MEDIA_CATEGORIES, ORDER_STATUSES, PAYMENT_METHODS, STAGES, TOPIC_STATUSES,
 } from "./types.ts";
 import * as repo from "./repo.ts";
 import { analyseLead, analyseLeadsWithoutCard } from "./agent.ts";
@@ -11,7 +11,8 @@ import { buildOrderSummary } from "./summary.ts";
 import { cleanDetail, getProfile } from "./profiles.ts";
 import { usageReport } from "./usage.ts";
 import { appUrl, DEFAULT_REMIND_MINUTES, remindMinutes } from "./notify.ts";
-import { httpsUrl, REASON_LABELS, STATUS_LABELS, SYNC_SETTINGS, syncTopics } from "./training.ts";
+import { closeWithReply, httpsUrl, REASON_LABELS, STATUS_LABELS, SYNC_SETTINGS, syncTopics } from "./training.ts";
+import { VERIFY_SETTING } from "./messenger.ts";
 import { credentialsText, hashPassword, issueCredentials, login, verifyPassword } from "./auth.ts";
 import {
   badRequest, cleanText, HttpError, isoOrNull, normalizePhone, notFound, ok, randomToken,
@@ -112,6 +113,8 @@ const staffList: Handler = async ({ deps }) => ok({ staff: await repo.listStaff(
 const leadsList: Handler = async ({ url, deps }) => {
   const stage = url.searchParams.get("stage") || undefined;
   if (stage && !(STAGES as readonly string[]).includes(stage)) throw badRequest("Unknown stage");
+  const channel = url.searchParams.get("channel") || undefined;
+  if (channel && !(CHANNELS as readonly string[]).includes(channel)) throw badRequest("Unknown channel");
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 50, 1), 200);
   const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
   const result = await repo.listLeads(deps.db, {
@@ -119,6 +122,7 @@ const leadsList: Handler = async ({ url, deps }) => {
     q: url.searchParams.get("q")?.trim() || undefined,
     due: url.searchParams.get("due") === "1",
     takeover: url.searchParams.get("takeover") === "1",
+    channel: channel as Channel | undefined,
     limit, offset, now: deps.now(),
   });
   return ok(result);
@@ -242,35 +246,77 @@ function sentPreview(text: string): string {
   return ("↩ " + text.replace(/\s+/g, " ")).slice(0, 80);
 }
 
-// Sends a text to the customer on LINE and keeps it in the conversation with the
-// sender's name. A push counts toward the OA's monthly message quota. The send is
-// the admin's real answer, so it closes the takeover and fills the training log.
-const messageSend: Handler = async ({ deps, params, body, staff }) => {
-  const lead = await requireLead(deps, intParam(params[0]));
-  const text = cleanText(body.text, 5000);
-  if (!text) throw badRequest("พิมพ์ข้อความก่อนส่ง");
+// Sends a text to the customer on the channel they wrote on, and keeps it in the
+// conversation with the sender's name. On LINE a push counts toward the OA's monthly
+// message quota. The send is the admin's real answer, so it closes the takeover and
+// fills the training log.
+const SEND_FAILED = "ส่งไม่สำเร็จ ข้อความยังไม่ถึงลูกค้า ลองส่งอีกครั้ง";
+
+async function sendOnChannel(deps: Deps, lead: Lead, text: string): Promise<string | null> {
+  if (lead.channel === "messenger") {
+    const messenger = deps.messenger;
+    const psid = await repo.identityOf(deps.db, lead.id, "messenger");
+    if (!messenger || !psid) {
+      throw new HttpError("not_configured", "ยังไม่ได้เชื่อม Facebook Page จึงส่งข้อความไม่ได้ (แอดมิน: ตั้งค่า → เชื่อมระบบ)");
+    }
+    try {
+      return await messenger.send(psid, text);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      // Meta only lets a Page answer within 24 hours of the customer's last message.
+      const late = /2018278|outside of allowed window|\(#10\)/i.test(detail);
+      throw new SendError(detail, late
+        ? "Facebook ไม่รับข้อความ: เกิน 24 ชั่วโมงนับจากข้อความล่าสุดของลูกค้า ต้องรอลูกค้าทักมาก่อน หรือตอบใน Meta Business Suite"
+        : SEND_FAILED + " หรือตอบใน Meta Business Suite แทน");
+    }
+  }
   const push = deps.line.push;
-  if (!push || deps.missing?.length) throw new HttpError("not_configured", "ยังไม่ได้เชื่อม LINE OA จึงส่งข้อความไม่ได้");
-  const now = deps.now();
-  const message = { lead_id: lead.id, line_message_id: null, direction: "out" as const, type: "text" as const, text, sent_at: now,
-    channel: "line", staff_id: staff.id, staff_name: staff.name };
+  if (!push || deps.missing?.length || !lead.line_user_id) {
+    throw new HttpError("not_configured", "ยังไม่ได้เชื่อม LINE OA จึงส่งข้อความไม่ได้");
+  }
   try {
     await push(lead.line_user_id, text);
+    return null;
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    await repo.insertMessage(deps.db, { ...message, status: "failed", error: detail.slice(0, 300) });
-    const quota = /\b429\b/.test(detail);
-    throw new HttpError("send_failed", quota
+    throw new SendError(detail, /\b429\b/.test(detail)
       ? "LINE ไม่รับข้อความ: โควตาข้อความของ OA เดือนนี้หมดแล้ว ข้อความยังไม่ถึงลูกค้า"
-      : "ส่งไม่สำเร็จ ข้อความยังไม่ถึงลูกค้า ลองส่งอีกครั้ง หรือตอบใน LINE OA แทน");
+      : SEND_FAILED + " หรือตอบใน LINE OA แทน");
   }
-  await repo.insertMessage(deps.db, message);
+}
+
+// The channel refused the message. `detail` is kept with the failed message; `message` is shown to staff.
+class SendError extends HttpError {
+  detail: string;
+  constructor(detail: string, message: string) {
+    super("send_failed", message);
+    this.detail = detail;
+  }
+}
+
+const messageSend: Handler = async ({ deps, params, body, staff }) => {
+  const lead = await requireLead(deps, intParam(params[0]));
+  const text = cleanText(body.text, lead.channel === "messenger" ? 2000 : 5000);
+  if (!text) throw badRequest("พิมพ์ข้อความก่อนส่ง");
+  const now = deps.now();
+  const message = { lead_id: lead.id, line_message_id: null as string | null, direction: "out" as const, type: "text" as const,
+    text, sent_at: now, channel: lead.channel, staff_id: staff.id, staff_name: staff.name };
+  try {
+    message.line_message_id = await sendOnChannel(deps, lead, text);
+  } catch (err) {
+    if (err instanceof SendError) {
+      await repo.insertMessage(deps.db, { ...message, status: "failed", error: err.detail.slice(0, 300) });
+    }
+    throw err;
+  }
+  // On Messenger the echo of this send can arrive first and store the message; it then gets the sender's name here.
+  if ((await repo.insertMessage(deps.db, message)) === null && message.line_message_id) {
+    await repo.nameSender(deps.db, message.line_message_id, staff.id, staff.name);
+  }
   await repo.updateLead(deps.db, lead.id, {
     last_message_at: now.toISOString(), last_message_preview: sentPreview(text), suggested_reply: null,
   }, now);
-  await repo.clearTakeover(deps.db, lead.id, now);
-  const answered = await repo.answerWaitingTopics(deps.db, lead.id, text, staff.name, now);
-  if (answered.length) deps.defer(syncTopics(deps));
+  await closeWithReply(deps, lead.id, text, staff.name, now);
   return ok(await bundle(deps, (await repo.leadById(deps.db, lead.id))!, "id"));
 };
 
@@ -486,7 +532,21 @@ const APP_SECRETS = {
   line_channel_access_token: "SIDECAR_LINE_CHANNEL_ACCESS_TOKEN",
   anthropic_api_key: "ANTHROPIC_API_KEY",
   telegram_bot_token: "SIDECAR_TELEGRAM_BOT_TOKEN",
+  fb_page_token: "SIDECAR_FB_PAGE_TOKEN",
+  fb_app_secret: "SIDECAR_FB_APP_SECRET",
 } as const;
+
+// What the settings screen shows about the Facebook Page: whether it is connected,
+// and the token Meta asks for when the webhook URL is entered in the app dashboard.
+async function messengerInfo(deps: Deps, pageName?: string | null) {
+  let verify = await repo.getSettingValue(deps.db, VERIFY_SETTING);
+  if (!verify) {
+    verify = randomToken();
+    await repo.putSettingValue(deps.db, VERIFY_SETTING, verify);
+  }
+  const name = pageName ?? (deps.messenger?.pageName ? await deps.messenger.pageName().catch(() => null) : null);
+  return { connected: !!deps.messenger, page_name: name, verify_token: verify, webhook_path: "/webhook/messenger" };
+}
 
 function requireAdmin(staff: Staff): void {
   if (staff.role !== "admin") throw new HttpError("forbidden", "Only an admin can do this");
@@ -497,7 +557,10 @@ const secretsGet: Handler = async ({ deps, staff }) => {
   if (!deps.secrets) throw new HttpError("not_configured", "This server takes secrets from the dashboard only");
   const basicId = deps.line.basicId ? await deps.line.basicId().catch(() => null) : null;
   const bot = deps.telegram ? await deps.telegram.username().catch(() => null) : null;
-  return ok({ secrets: await deps.secrets.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot });
+  return ok({
+    secrets: await deps.secrets.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot,
+    messenger: await messengerInfo(deps),
+  });
 };
 
 // Checks each value before anything is stored, so a paste into the wrong box is
@@ -512,7 +575,7 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
     if (raw === undefined || raw === null || raw === "") continue;
     if (typeof raw !== "string") throw badRequest(`${field} must be text`);
     const value = raw.trim();
-    if (value.length > 600 || /\s/.test(value)) throw badRequest(`ค่าใน ${field} ดูไม่ถูกต้อง: ต้องเป็นข้อความต่อกันไม่มีช่องว่าง`);
+    if (value.length > 1000 || /\s/.test(value)) throw badRequest(`ค่าใน ${field} ดูไม่ถูกต้อง: ต้องเป็นข้อความต่อกันไม่มีช่องว่าง`);
     values[name] = value;
   }
   if (!Object.keys(values).length) throw badRequest("ยังไม่ได้วางค่าใด ๆ");
@@ -531,6 +594,16 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
     bot = await store.checkTelegramToken(botToken);
     if (!bot) throw badRequest("Telegram ไม่รับ bot token นี้ (BotFather → /mybots → เลือกบอท → API Token)");
   }
+  const appSecret = values.SIDECAR_FB_APP_SECRET;
+  if (appSecret && !/^[0-9a-f]{32}$/i.test(appSecret)) {
+    throw badRequest("App secret ของ Meta ต้องเป็นตัวอักษรและตัวเลข 32 ตัว (App settings → Basic → App secret)");
+  }
+  let pageName: string | null = null;
+  const pageToken = values.SIDECAR_FB_PAGE_TOKEN;
+  if (pageToken && store.checkPageToken) {
+    pageName = await store.checkPageToken(pageToken);
+    if (!pageName) throw badRequest("Facebook ไม่รับ Page access token นี้ ต้องเป็น token ของเพจ (ไม่ใช่ของผู้ใช้) และมีสิทธิ์ pages_messaging");
+  }
   let basicId: string | null = null;
   const token = values.SIDECAR_LINE_CHANNEL_ACCESS_TOKEN;
   if (token) {
@@ -540,7 +613,10 @@ const secretsPut: Handler = async ({ deps, staff, body }) => {
   await store.save(values);
   // Chats that arrived while the key was missing or wrong get their card now.
   if (key) deps.defer(analyseLeadsWithoutCard(deps));
-  return ok({ saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot });
+  return ok({
+    saved: Object.keys(values), secrets: await store.status(), missing: deps.missing ?? [], oa_basic_id: basicId, telegram_bot: bot,
+    messenger: await messengerInfo(deps, pageName),
+  });
 };
 
 // ---- training log (admin) ----

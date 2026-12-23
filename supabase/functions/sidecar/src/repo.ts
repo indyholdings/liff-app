@@ -9,14 +9,14 @@
 //   - ids are int4, counts are cast to int.
 
 import type {
-  Db, Lead, LeadLite, Media, MediaCategory, Msg, Note, Order, OrderItem, OrderStatus,
+  Channel, Db, Lead, LeadLite, Media, MediaCategory, Msg, Note, Order, OrderItem, OrderStatus,
   PaymentMethod, Product, Settings, SlipInfo, Staff, Stage, Topic, TopicStatus,
 } from "./types.ts";
 import { STAGES } from "./types.ts";
 import { round2 } from "./util.ts";
 
 const LEAD_COLS = `
-  l.id, l.line_user_id, l.chat_id, l.display_name, l.picture_url,
+  l.id, l.line_user_id, l.channel, l.chat_id, l.display_name, l.picture_url,
   l.full_name, l.phone, l.address, l.postcode, l.stage,
   to_jsonb(l.tags) as tags, to_jsonb(l.interests) as interests, l.details,
   l.assignee_id, s.name as assignee_name,
@@ -110,7 +110,7 @@ export function leadsWithPhone(db: Db, phone: string, exceptId: number) {
   );
 }
 
-export interface LeadFilter { stage?: Stage; q?: string; due?: boolean; takeover?: boolean; limit: number; offset: number; now: Date; }
+export interface LeadFilter { stage?: Stage; q?: string; due?: boolean; takeover?: boolean; channel?: Channel; limit: number; offset: number; now: Date; }
 
 export async function listLeads(db: Db, f: LeadFilter) {
   const where: string[] = [];
@@ -123,6 +123,10 @@ export async function listLeads(db: Db, f: LeadFilter) {
   }
   if (f.due) { params.push(f.now.toISOString()); where.push(`l.follow_up_at <= $${params.length}::timestamptz`); }
   if (f.takeover) where.push(`l.takeover_at is not null`);
+  if (f.channel) { params.push(f.channel); where.push(`l.channel = $${params.length}`); }
+  // The tab counts follow the channel menu, so "LINE" shows LINE's own numbers.
+  const scope = f.channel ? ` and channel = $1` : "";
+  const scoped = f.channel ? [f.channel] : [];
   params.push(f.limit, f.offset);
   const leads = await many<Lead>(
     db,
@@ -133,13 +137,23 @@ export async function listLeads(db: Db, f: LeadFilter) {
   );
   const counts = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
   for (const row of await many<{ stage: Stage; n: number }>(
-    db, `select stage, count(*)::int as n from sidecar.leads group by stage`,
+    db, `select stage, count(*)::int as n from sidecar.leads where true${scope} group by stage`, scoped,
   )) counts[row.stage] = row.n;
   const due = await one<{ n: number }>(
-    db, `select count(*)::int as n from sidecar.leads where follow_up_at <= $1::timestamptz`, [f.now.toISOString()],
+    db, `select count(*)::int as n from sidecar.leads where follow_up_at <= $${scoped.length + 1}::timestamptz${scope}`,
+    [...scoped, f.now.toISOString()],
   );
-  const waiting = await one<{ n: number }>(db, `select count(*)::int as n from sidecar.leads where takeover_at is not null`);
-  return { leads, counts, due_count: due?.n ?? 0, takeover_count: waiting?.n ?? 0 };
+  const waiting = await one<{ n: number }>(
+    db, `select count(*)::int as n from sidecar.leads where takeover_at is not null${scope}`, scoped,
+  );
+  // Per channel: how many customers, and how many of them wait for a person.
+  const channel_counts: Record<string, { total: number; takeover: number }> = {};
+  for (const row of await many<{ channel: string; total: number; takeover: number }>(
+    db,
+    `select channel, count(*)::int as total, count(*) filter (where takeover_at is not null)::int as takeover
+       from sidecar.leads group by channel`,
+  )) channel_counts[row.channel] = { total: row.total, takeover: row.takeover };
+  return { leads, counts, due_count: due?.n ?? 0, takeover_count: waiting?.n ?? 0, channel_counts };
 }
 
 // Creates the lead on first contact. `inserted` tells the caller to fetch the LINE profile.
@@ -151,6 +165,40 @@ export function upsertLeadByLineUser(db: Db, lineUserId: string, oaId: string | 
      returning id, display_name, (xmax = 0) as inserted`,
     [lineUserId, oaId],
   ) as Promise<{ id: number; display_name: string | null; inserted: boolean }>;
+}
+
+// The lead behind an id on another channel (a Messenger page-scoped id), created
+// on first contact. Two first messages at once end up on the same lead.
+export async function upsertLeadByIdentity(db: Db, channel: Channel, externalId: string, oaId: string | null) {
+  const find = () => one<{ id: number; display_name: string | null }>(
+    db,
+    `select l.id, l.display_name from sidecar.channel_identities c join sidecar.leads l on l.id = c.lead_id
+      where c.channel = $1 and c.external_id = $2`,
+    [channel, externalId],
+  );
+  const known = await find();
+  if (known) return { ...known, inserted: false };
+  const lead = (await one<{ id: number }>(
+    db, `insert into sidecar.leads (channel, oa_id) values ($1, $2) returning id`, [channel, oaId],
+  ))!;
+  const claimed = await one<{ id: number }>(
+    db,
+    `insert into sidecar.channel_identities (lead_id, channel, external_id) values ($1, $2, $3)
+     on conflict (channel, external_id) do nothing returning id`,
+    [lead.id, channel, externalId],
+  );
+  if (claimed) return { id: lead.id, display_name: null, inserted: true };
+  // Another call created this customer a moment earlier: drop the spare card.
+  await db.query(`delete from sidecar.leads where id = $1`, [lead.id]);
+  return { ...(await find())!, inserted: false };
+}
+
+export async function identityOf(db: Db, leadId: number, channel: Channel): Promise<string | null> {
+  const row = await one<{ external_id: string }>(
+    db, `select external_id from sidecar.channel_identities where lead_id = $1 and channel = $2 order by id limit 1`,
+    [leadId, channel],
+  );
+  return row?.external_id ?? null;
 }
 
 const TEXT_COLUMNS = new Set([
@@ -250,6 +298,13 @@ export async function insertMessage(db: Db, m: NewMessage): Promise<number | nul
       m.channel ?? "line", m.staff_id ?? null, m.staff_name ?? null, m.status ?? "sent", m.error ?? null],
   );
   return row?.id ?? null;
+}
+
+export async function nameSender(db: Db, externalId: string, staffId: number, staffName: string): Promise<void> {
+  await db.query(
+    `update sidecar.messages set staff_id = $2, staff_name = $3 where line_message_id = $1 and direction = 'out'`,
+    [externalId, staffId, staffName],
+  );
 }
 
 export async function setMessageMedia(db: Db, messageId: number, mediaId: number): Promise<void> {

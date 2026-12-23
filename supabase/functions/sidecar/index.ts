@@ -16,6 +16,10 @@
 //                                 for a second system on the same LINE channel (one channel, one webhook URL)
 //   SIDECAR_APP_URL               the staff web app (https); LINE alerts to staff link to it
 //
+// Optional, for the Facebook Page (Messenger); both can be entered in the app instead:
+//   SIDECAR_FB_PAGE_TOKEN, SIDECAR_FB_APP_SECRET   Page access token and the Meta app's secret
+//   Webhook: <function url>/webhook/messenger, verify token shown under Settings → เชื่อมระบบ
+//
 // Function secrets are shared by every function in the project, and this project's
 // `line-webhook` / `line-send` functions already use LINE_CHANNEL_SECRET and
 // LINE_CHANNEL_ACCESS_TOKEN for another LINE channel. Sidecar therefore reads its own
@@ -184,17 +188,21 @@ const forward: Deps["forward"] = relayTo
 // ---- secrets entered in the app, kept in Supabase Vault ----
 
 const TELEGRAM_TOKEN = "SIDECAR_TELEGRAM_BOT_TOKEN";
-const VAULT_NAMES = [...REQUIRED, TELEGRAM_TOKEN]; // the vault secret is named like the dashboard secret
+// Facebook Page (Messenger). Optional: without both, the Messenger channel is off.
+const FB_PAGE_TOKEN = "SIDECAR_FB_PAGE_TOKEN";
+const FB_APP_SECRET = "SIDECAR_FB_APP_SECRET";
+const VAULT_NAMES = [...REQUIRED, TELEGRAM_TOKEN, FB_PAGE_TOKEN, FB_APP_SECRET]; // the vault secret is named like the dashboard secret
 let telegramToken = "";
 let vaultValues: Record<string, string> = {};
 let vaultReadAt = 0;
 let brainKey = "";
+let messengerKey = "";
 
 async function readVault(): Promise<Record<string, string>> {
   const { rows } = await db.query(
     `select name, decrypted_secret from vault.decrypted_secrets
       where name in ('SIDECAR_LINE_CHANNEL_SECRET', 'SIDECAR_LINE_CHANNEL_ACCESS_TOKEN', 'ANTHROPIC_API_KEY',
-                     'SIDECAR_TELEGRAM_BOT_TOKEN')`,
+                     'SIDECAR_TELEGRAM_BOT_TOKEN', 'SIDECAR_FB_PAGE_TOKEN', 'SIDECAR_FB_APP_SECRET')`,
   );
   return Object.fromEntries(rows.map((r: { name: string; decrypted_secret: string }) => [r.name, r.decrypted_secret ?? ""]));
 }
@@ -226,7 +234,76 @@ async function refreshSecrets(force = false): Promise<void> {
     telegramToken = tg;
     deps.telegram = tg ? makeTelegram(tg) : undefined;
   }
+  const pageToken = value(FB_PAGE_TOKEN);
+  const appSecret = value(FB_APP_SECRET);
+  if (`${pageToken}|${appSecret}` !== messengerKey) {
+    messengerKey = `${pageToken}|${appSecret}`;
+    deps.messenger = pageToken && appSecret ? makeMessenger(pageToken, appSecret) : undefined;
+  }
   deps.missing = REQUIRED.filter((name) => !value(name));
+}
+
+// ---- Facebook Page (Messenger Platform) ----
+//
+// Calls carry no version in the path, so Meta serves the oldest version the app
+// still supports and nothing here expires on a schedule.
+const GRAPH = "https://graph.facebook.com";
+
+async function graph(path: string, token: string, init?: { method?: string; body?: unknown }): Promise<any> {
+  const res = await fetch(`${GRAPH}${path}`, {
+    method: init?.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
+    body: init?.body ? JSON.stringify(init.body) : undefined,
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = body?.error ?? {};
+    throw new Error(`Graph HTTP ${res.status} (#${e.code ?? "?"}) subcode ${e.error_subcode ?? "-"}: ${String(e.message ?? "").slice(0, 160)}`);
+  }
+  return body;
+}
+
+// Attachments are downloaded only from Meta's own hosts.
+const META_MEDIA_HOST = /(^|\.)(fbcdn\.net|fbsbx\.com|facebook\.com)$/i;
+
+function makeMessenger(pageToken: string, appSecret: string): NonNullable<Deps["messenger"]> {
+  let page: Promise<string | null> | undefined;
+  return {
+    appSecret,
+    async send(psid, text) {
+      const body = await graph("/me/messages", pageToken, {
+        method: "POST",
+        body: { recipient: { id: psid }, messaging_type: "RESPONSE", message: { text } },
+      });
+      return typeof body.message_id === "string" ? body.message_id : null;
+    },
+    async getProfile(psid) {
+      try {
+        const body = await graph(`/${encodeURIComponent(psid)}?fields=first_name,last_name,profile_pic`, pageToken);
+        const name = [body.first_name, body.last_name].filter(Boolean).join(" ").trim();
+        return name ? { displayName: name, pictureUrl: body.profile_pic } : null;
+      } catch {
+        return null; // the app has no access to profiles yet
+      }
+    },
+    async getContent(url) {
+      const target = new URL(url);
+      if (target.protocol !== "https:" || !META_MEDIA_HOST.test(target.hostname)) throw new Error("Attachment host is not Meta's");
+      const res = await fetch(target, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`Messenger attachment: HTTP ${res.status}`);
+      return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "image/jpeg" };
+    },
+    pageName() {
+      page ??= graph("/me?fields=name", pageToken).then((b) => (typeof b.name === "string" ? b.name : null)).catch(() => null);
+      return page;
+    },
+  };
+}
+
+// Asks Meta to send this Page's messages (and the echoes of its replies) to the app's webhook.
+async function subscribePage(pageToken: string): Promise<void> {
+  await graph("/me/subscribed_apps?subscribed_fields=messages,message_echoes", pageToken, { method: "POST" });
 }
 
 // ---- Telegram bot ----
@@ -302,6 +379,18 @@ const secrets: Deps["secrets"] = {
     }
     await refreshSecrets(true);
     if (values[TELEGRAM_TOKEN]) await connectTelegram(values[TELEGRAM_TOKEN]);
+    if (values[FB_PAGE_TOKEN]) {
+      await subscribePage(values[FB_PAGE_TOKEN]).catch((err) => console.error("[sidecar] subscribing the Page failed", err));
+    }
+  },
+  async checkPageToken(token) {
+    try {
+      const body = await graph("/me?fields=id,name,category", token);
+      // A user token answers too, but has no category: only a Page token is accepted.
+      return typeof body.name === "string" && body.category ? body.name : null;
+    } catch {
+      return null;
+    }
   },
   checkTelegramToken: (token) => telegramUsername(token).catch(() => null),
   async checkAnthropicKey(key) {

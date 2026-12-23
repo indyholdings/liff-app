@@ -7,6 +7,7 @@ import type { DetailField, ProfileConfig, ProfileName } from "./types.ts";
 const RETAIL: ProfileConfig = {
   profile: "retail",
   takeover: false,
+  channels: ["line"],
   stages: [
     { key: "new", label: "ใหม่" },
     { key: "interested", label: "สนใจ" },
@@ -70,6 +71,7 @@ const REAL_ESTATE_FIELDS: DetailField[] = [
 const REAL_ESTATE: ProfileConfig = {
   profile: "real_estate",
   takeover: true,
+  channels: ["line", "messenger"],
   stages: [
     { key: "new", label: "ใหม่" },
     { key: "interested", label: "รู้ความต้องการ" },

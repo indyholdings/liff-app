@@ -9,6 +9,7 @@ import { notifyDueFollowUps, remindWaitingTakeovers } from "./notify.ts";
 import { syncTopics } from "./training.ts";
 import { handleTrainingHook } from "./api.ts";
 import { handleTelegram } from "./telegram.ts";
+import { handleMessengerVerify, handleMessengerWebhook } from "./messenger.ts";
 import { fail, HttpError, logError, ok, preflight } from "./util.ts";
 
 // The same routes work behind https://<ref>.supabase.co/functions/v1/sidecar and at the server root.
@@ -29,6 +30,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       return ok({ version: VERSION, configured: missing.length === 0, missing, profile: getProfile(deps.env.PROFILE).profile });
     }
     if (path === "/webhook" && req.method === "POST") return await handleWebhook(req, deps);
+    if (path === "/webhook/messenger" && req.method === "GET") return await handleMessengerVerify(url, deps);
+    if (path === "/webhook/messenger" && req.method === "POST") return await handleMessengerWebhook(req, deps);
     if (path === "/telegram" && req.method === "POST") return await handleTelegram(req, deps);
     // Called by a schedule (pg_cron). Needs no key: it only announces follow-ups
     // that are due and not yet announced, so extra calls send nothing new.

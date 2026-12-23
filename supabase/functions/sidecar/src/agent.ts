@@ -256,11 +256,13 @@ function extensionFor(contentType: string): string {
 // anything paid: reading a slip is not proof that money arrived.
 export async function processImage(
   deps: Deps, leadId: number, messageId: number, lineMessageId: string,
+  // How to download it when it is not a LINE message (a Messenger attachment).
+  fetchContent?: () => Promise<{ bytes: Uint8Array; contentType: string }>,
 ): Promise<void> {
   try {
-    const { bytes, contentType } = await deps.line.getContent(lineMessageId);
+    const { bytes, contentType } = await (fetchContent ? fetchContent() : deps.line.getContent(lineMessageId));
     const type = (contentType || "image/jpeg").split(";")[0].trim().toLowerCase();
-    const path = `${leadId}/${lineMessageId}.${extensionFor(type)}`;
+    const path = `${leadId}/${lineMessageId.replace(/[^A-Za-z0-9_-]/g, "_").slice(-80)}.${extensionFor(type)}`;
     await deps.storage.upload(path, bytes, type);
     const media = await repo.insertMedia(deps.db, leadId, path, type);
     await repo.setMessageMedia(deps.db, messageId, media.id);
