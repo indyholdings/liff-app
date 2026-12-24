@@ -79,8 +79,8 @@
   const PAY_KEYS = ['transfer', 'cod', 'installment'];
   // Where customers write in. `send` is the line under the reply box.
   const CHANNELS = {
-    line: { label: 'LINE', send: 'ส่งทาง LINE ในชื่อ OA · นับโควตาข้อความ', max: 5000 },
-    messenger: { label: 'Facebook', send: 'ส่งทาง Facebook Messenger ในชื่อเพจ · ตอบได้ภายใน 24 ชม. หลังลูกค้าทัก', max: 2000 },
+    line: { label: 'LINE', send: 'ข้อความที่ตอบในกรอบนี้จะส่งถึงลูกค้าผ่าน LINE จริง', rule: 'ส่งในชื่อ OA · นับโควตาข้อความ', max: 5000 },
+    messenger: { label: 'Facebook', send: 'ข้อความที่ตอบในกรอบนี้จะส่งถึงลูกค้าผ่าน Facebook จริง', rule: 'ส่งในชื่อเพจ · ตอบได้ภายใน 24 ชม. หลังลูกค้าทัก', max: 2000 },
   };
   const channelOf = (lead) => (lead && CHANNELS[lead.channel] ? lead.channel : 'line');
   /** The channel mark on a chat. Shown only where the deployment has more than one channel. */
@@ -1057,10 +1057,11 @@
       this.replyBtn = h('button', { type: 'submit', class: 'sc-btn', 'data-sc': 'reply-send', disabled: true }, 'ส่ง');
       this.replyErr = h('div', { class: 'sc-notice sc-danger', 'data-sc': 'reply-error', role: 'alert', hidden: true });
       this.replyBox = h('form', { class: 'sc-reply', 'data-sc': 'reply', onsubmit: (e) => { e.preventDefault(); this.sendReply(); } },
+        (this.replyVia = h('div', { class: 'sc-live', 'data-sc': 'reply-via', role: 'note' })),
         this.replyErr,
         this.replyInput,
         h('div', { class: 'sc-reply-row' },
-          (this.replyVia = h('span', { class: 'sc-muted sc-small', 'data-sc': 'reply-via' })),
+          (this.replyRule = h('span', { class: 'sc-muted sc-small', 'data-sc': 'reply-rule' })),
           this.replyBtn));
       this.syncChannel();
     }
@@ -1069,6 +1070,8 @@
     syncChannel() {
       const ch = CHANNELS[channelOf(this.lead)];
       this.replyVia.textContent = ch.send;
+      this.replyRule.textContent = ch.rule;
+      this.secMsgs.dataset.channel = channelOf(this.lead);
       this.replyInput.maxLength = ch.max;
       this.replyBox.dataset.channel = channelOf(this.lead);
     }

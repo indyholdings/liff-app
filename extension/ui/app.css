@@ -427,6 +427,23 @@ textarea.sc-pinput { resize: none; overflow: hidden; line-height: 1.45; min-heig
 .sc-reply .sc-btn:disabled { opacity: 1; color: var(--muted); }
 .sc-reply-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 
+/* The chat card sends real messages: a thick, glowing frame in the channel's own colour. */
+.sc-card.sc-details[data-channel] {
+  --live: #06c755; --live-ink: #075c2e; --live-bg: #e3f9ec;
+  border: 3px solid var(--live);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--live) 22%, transparent), 0 0 26px 4px color-mix(in srgb, var(--live) 50%, transparent);
+}
+.sc-card.sc-details[data-channel="messenger"] { --live: #0866ff; --live-ink: #0a46a8; --live-bg: #e7f0ff; }
+.sc-live { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--live-bg); color: var(--live-ink); font-size: 13px; font-weight: 600; text-wrap: balance; }
+.sc-live::before { content: ''; flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: var(--live); }
+@media (prefers-color-scheme: dark) {
+  .sc-card.sc-details[data-channel] { --live-ink: #9ae9bb; --live-bg: #0f2e1d; }
+  .sc-card.sc-details[data-channel="messenger"] { --live-ink: #b3d0ff; --live-bg: #10264a; }
+}
+/* The Globallink look stays light in dark mode, so its note does too. */
+[data-theme="globallink"] .sc-card.sc-details[data-channel] { --live-ink: #075c2e; --live-bg: #e3f9ec; }
+[data-theme="globallink"] .sc-card.sc-details[data-channel="messenger"] { --live-ink: #0a46a8; --live-bg: #e7f0ff; }
+
 /* takeover: the AI could not answer, a person has to */
 .sc-takeover { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
 .sc-takeover-title { font-weight: 700; font-size: 14px; }
