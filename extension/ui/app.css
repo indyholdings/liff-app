@@ -434,8 +434,8 @@ textarea.sc-pinput { resize: none; overflow: hidden; line-height: 1.45; min-heig
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--live) 22%, transparent), 0 0 26px 4px color-mix(in srgb, var(--live) 50%, transparent);
 }
 .sc-card.sc-details[data-channel="messenger"] { --live: #0866ff; --live-ink: #0a46a8; --live-bg: #e7f0ff; }
-.sc-live { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--live-bg); color: var(--live-ink); font-size: 13px; font-weight: 600; text-wrap: balance; }
-.sc-live::before { content: ''; flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: var(--live); }
+.sc-live { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--live-bg); color: var(--live-ink); font-size: 13px; font-weight: 600; text-wrap: balance; }
+.sc-live .sc-logo { flex: none; width: 30px; height: 30px; color: var(--live); }
 @media (prefers-color-scheme: dark) {
   .sc-card.sc-details[data-channel] { --live-ink: #9ae9bb; --live-bg: #0f2e1d; }
   .sc-card.sc-details[data-channel="messenger"] { --live-ink: #b3d0ff; --live-bg: #10264a; }
